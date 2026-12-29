@@ -30,7 +30,7 @@ function Save-Screenshot([string]$Name) {
   return @{ file=$Name; meanBrightness=$mean; screen="$($b.Width)x$($b.Height)" }
 }
 
-function Capture-Demo([string]$Arg, [string]$TopName, [string]$BottomName, [bool]$WantTree) {
+function Capture-Demo([string]$Arg, [string]$TopName, [string]$BottomName, [string]$MidName, [bool]$WantTree) {
   $proc = Start-Process -FilePath ".\DanChannelWindow.exe" -ArgumentList $Arg -PassThru
   Start-Sleep -Seconds 6
   $result = @{ arg=$Arg; exited=$proc.HasExited }
@@ -46,6 +46,9 @@ function Capture-Demo([string]$Arg, [string]$TopName, [string]$BottomName, [bool
     [System.Windows.Forms.SendKeys]::SendWait("{HOME}")
     Start-Sleep -Milliseconds 800
     $result.top = Save-Screenshot $TopName
+    [System.Windows.Forms.SendKeys]::SendWait("{PGDN}")
+    Start-Sleep -Milliseconds 800
+    $result.mid = Save-Screenshot $MidName
     if ($WantTree) {
       try {
         Add-Type -AssemblyName UIAutomationClient
@@ -71,9 +74,9 @@ function Capture-Demo([string]$Arg, [string]$TopName, [string]$BottomName, [bool
 
 $status = @{ mode='demo'; note='' }
 try {
-  $status.light = Capture-Demo '--demo-light' 'demo-light.png' 'demo-light-bottom.png' $true
+  $status.light = Capture-Demo '--demo-light' 'demo-light.png' 'demo-light-bottom.png' 'demo-light-mid.png' $true
   Start-Sleep -Seconds 1
-  $status.dark = Capture-Demo '--demo-dark' 'demo-dark.png' 'demo-dark-bottom.png' $false
+  $status.dark = Capture-Demo '--demo-dark' 'demo-dark.png' 'demo-dark-bottom.png' 'demo-dark-mid.png' $false
 } catch { $status.note = $_.Exception.Message }
 $status.heartbeatWritten = Test-Path 'gui-heartbeat.json'
 $status.approvalResponseWritten = Test-Path 'approval-response.json'

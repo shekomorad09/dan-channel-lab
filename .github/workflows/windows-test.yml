@@ -34,7 +34,12 @@ jobs:
       - name: Screenshot and UI tree
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File ".\tools\capture.ps1"
+      - name: Pixel diff vs round4 baseline (report only)
+        if: always()
+        shell: powershell
+        run: python tools/pixel_diff.py
       - name: Summary JSON
+        if: always()
         shell: powershell
         run: |
           $exe = Get-Item .\DanChannelWindow.exe
@@ -44,27 +49,24 @@ jobs:
             exeSha256 = (Get-FileHash .\DanChannelWindow.exe -Algorithm SHA256).Hash
             selftest = (Get-Content selftest-status.txt -Raw).Trim()
             capture = (Get-Content capture-status.json -Raw | ConvertFrom-Json)
-            artifacts = @('demo-light.png','demo-light-mid.png','demo-light-bottom.png','demo-dark.png','demo-dark-mid.png','demo-dark-bottom.png','demo-empty.png','ui-tree-demo.json','scene.json','scene-light.png','scene-dark.png','summary.json')
+            pixelDiff = if (Test-Path pixel-diff.json) { Get-Content pixel-diff.json -Raw | ConvertFrom-Json } else { $null }
+            artifacts = @('demo-light.png','demo-light-initial.png','demo-light-mid.png','demo-light-bottom.png','demo-dark.png','demo-dark-initial.png','demo-dark-mid.png','demo-dark-bottom.png','demo-empty.png','demo-code.png','demo-attachment.png','demo-longpath.png','demo-mixed.png','demo-hover.png','demo-focus.png','demo-dark-focus.png','demo-bottom.png','ui-tree-demo.json','scene.json','scene-light.png','scene-dark.png','pixel-diff.json','summary.json')
           }
-          $summary | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 summary.json
+          $summary | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 summary.json
           "## Dan Channel lab" | Out-File $env:GITHUB_STEP_SUMMARY -Append
           '```json' | Out-File $env:GITHUB_STEP_SUMMARY -Append
           Get-Content summary.json | Out-File $env:GITHUB_STEP_SUMMARY -Append
           '```' | Out-File $env:GITHUB_STEP_SUMMARY -Append
           Get-Content summary.json
       - name: Upload artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: dan-channel-lab
           path: |
             DanChannelWindow.exe
-            demo-light.png
-            demo-light-bottom.png
-            demo-light-mid.png
-            demo-dark.png
-            demo-dark-bottom.png
-            demo-dark-mid.png
-            demo-empty.png
+            demo-*.png
+            pixel-diff.json
             ui-tree-demo.json
             scene.json
             scene-light.png

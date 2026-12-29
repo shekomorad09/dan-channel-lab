@@ -44,7 +44,7 @@ jobs:
             exeSha256 = (Get-FileHash .\DanChannelWindow.exe -Algorithm SHA256).Hash
             selftest = (Get-Content selftest-status.txt -Raw).Trim()
             capture = (Get-Content capture-status.json -Raw | ConvertFrom-Json)
-            artifacts = @('screenshot.png','ui-tree.json','scene.json','scene-light.png','scene-dark.png','summary.json')
+            artifacts = @('demo-light.png','demo-light-bottom.png','demo-dark.png','demo-dark-bottom.png','ui-tree-demo.json','scene.json','scene-light.png','scene-dark.png','summary.json')
           }
           $summary | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 summary.json
           "## Dan Channel lab" | Out-File $env:GITHUB_STEP_SUMMARY -Append
@@ -58,8 +58,11 @@ jobs:
           name: dan-channel-lab
           path: |
             DanChannelWindow.exe
-            screenshot.png
-            ui-tree.json
+            demo-light.png
+            demo-light-bottom.png
+            demo-dark.png
+            demo-dark-bottom.png
+            ui-tree-demo.json
             scene.json
             scene-light.png
             scene-dark.png

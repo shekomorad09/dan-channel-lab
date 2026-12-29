@@ -1647,7 +1647,8 @@ namespace DanChannelWindow
             using (System.Drawing.Drawing2D.GraphicsPath track = MaterialDraw.RoundedRect(
                 new Rectangle(0, 4, ScrollWidth, ClientSize.Height - 8), 4))
                 g.FillPath(Brush(_tokens.Tonal), track);
-            Color thumbColor = (_scrollHover || _scrollDragging)
+            Color thumbColor = Focused && ShowFocusCues ? _tokens.Primary
+                : (_scrollHover || _scrollDragging)
                 ? _tokens.SecondaryText : _tokens.Border;
             using (System.Drawing.Drawing2D.GraphicsPath path = MaterialDraw.RoundedRect(thumb, 4))
                 g.FillPath(Brush(thumbColor), path);
@@ -2000,17 +2001,7 @@ namespace DanChannelWindow
                         TextFormatFlags.RightToLeft | TextFormatFlags.NoPadding);
                 }
             }
-            DrawScrollbar(g);
-            if (Focused && ShowFocusCues)
-            {
-                // حلقة تركيز 2px بلون primary (عجلة/مفاتيح فعالة)
-                using (Pen focusPen = new Pen(_tokens.Primary, 2f))
-                {
-                    g.DrawRectangle(focusPen, ScrollWidth + 1, 1,
-                        Math.Max(0, ClientSize.Width - ScrollWidth - 3),
-                        Math.Max(0, ClientSize.Height - 3));
-                }
-            }
+            DrawScrollbar(g); // التركيز يظهر بلون مقبض التمرير، لا مستطيل حول المحادثة
         }
 
         private void DrawItem(Graphics g, ChatItem item, int index, Rectangle rect)
@@ -2112,8 +2103,7 @@ namespace DanChannelWindow
                     terminal ? _tokens.TerminalMuted : _tokens.SecondaryText, ArabicFlags);
             Rectangle headerRect = new Rectangle(
                 headerStartX + (subW > 0 ? subW + 10 : 0), y,
-                Math.Max(0, headerWidth - (subW > 0 ? subW + 10 : 0)),
-                item.HeaderLineHeight);
+                item.HeaderTextWidth + 2, item.HeaderLineHeight);
             TextRenderer.DrawText(g, item.DisplayHeader, FontCache.GetSemibold(10f),
                 headerRect, terminal ? _tokens.TerminalText : _tokens.Text, ArabicFlags);
             if (item.CopyRect.Width > 0)
@@ -2675,15 +2665,17 @@ namespace DanChannelWindow
             _headerCheckLabel.Text = demoLabel;
             _deviceText.Text = "المستودع: \u200Eshekomorad09/dan-channel\u200E";
             _workdirText.Text = "مجلد العمل: \u200ED:\\DanChannel\u200E";
-            _lastCheckLabel.Text = "آخر فحص: —";
+            _lastCheckLabel.Text = "آخر فحص: لم يحدث بعد";
             _deviceNote.Text = "التنفيذ عند النواة فقط؛ النافذة للعرض والإرسال والموافقة.";
-            _heartbeatLabel.Text = "نبض النافذة: —";
+            _heartbeatLabel.Text = "";
             _queueEmpty.Text = "الطابور فارغ — لا قضايا مفتوحة";
             _logList.Items.Clear();
             _logList.Items.Add("22:10\tتم تنفيذ أمر بنجاح");
             _logList.Items.Add("22:08\tرسالة جديدة من دان");
             _logList.Items.Add("22:05\tتم إنشاء نسخة احتياطية");
             _logList.Items.Add("21:58\tطلب موافقة معلّق");
+            _logList.Items.Add("21:52\tتم إنشاء نسخة احتياطية");
+            _logList.Items.Add("21:47\tرسالة جديدة من دان");
 
             List<ChatItem> items = new List<ChatItem>();
             ChatItem danHello = new ChatItem();
@@ -2953,6 +2945,7 @@ namespace DanChannelWindow
                     string parentTag2 = parent == null ? null : parent.Tag as string;
                     b.BackColor = parentTag2 == "panel" || parentTag2 == "user" ? PanelColor
                         : parentTag2 == "input" || parentTag2 == "pillHost" ? InputColor
+                        : parentTag2 == "amberTint" || parentTag2 == "amberCard" ? Tokens.WarningBg
                         : parentTag2 == "side" ? Side : Bg;
                     b.FocusColor = Tokens.Primary;
                     if (tag == "accent" || tag == "approve")
@@ -3308,9 +3301,9 @@ namespace DanChannelWindow
             // 8 - حشوة 12 - عنوان 32 = 4 أسطر × 21 + 1)، مستخدم 36
             // (صورة 36) — فتظهر البطاقات الست كلها بلا قصّ
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, 50f));  // هوية
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 108f)); // حالة
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 176f)); // جهاز (صفوف مدمجة)
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 82f));  // طابور
+            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 100f)); // حالة
+            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 158f)); // جهاز (صفوف مدمجة)
+            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 78f));  // طابور
             table.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));  // أحداث
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, 56f));  // مستخدم
             host.Controls.Add(table);
@@ -3718,6 +3711,7 @@ namespace DanChannelWindow
             buttons.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             buttons.AutoSize = true;
             buttons.Margin = new Padding(0);
+            buttons.Tag = "amberTint"; // خلفية الزرين كهرمانية لا بيضاء الزوايا
             buttons.Dock = DockStyle.Fill;
             buttons.Tag = null;
             buttons.BackColor = Color.Transparent;

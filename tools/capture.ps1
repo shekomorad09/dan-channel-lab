@@ -8,6 +8,7 @@ public static class LabMouse {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 }
 "@
 
@@ -36,7 +37,8 @@ function Capture-Demo([string]$Arg, [string]$TopName, [string]$BottomName, [stri
   $result = @{ arg=$Arg; exited=$proc.HasExited }
   if (-not $proc.HasExited) {
     [void][LabMouse]::SetForegroundWindow($proc.MainWindowHandle)
-    Start-Sleep -Milliseconds 800
+    [void][LabMouse]::ShowWindow($proc.MainWindowHandle, 3) # SW_MAXIMIZE
+    Start-Sleep -Milliseconds 1200
     # Bottom view first (code + file card), then click chat + Home for top view.
     $result.bottom = Save-Screenshot $BottomName
     [void][LabMouse]::SetCursorPos(360, 300)

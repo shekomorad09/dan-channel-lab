@@ -3162,7 +3162,7 @@ namespace DanChannelWindow
 
         private TableLayoutPanel MakeCardHeading(string text, IconKind icon)
         {
-            TableLayoutPanel head = new TableLayoutPanel();
+            TableLayoutPanel head = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             head.RightToLeft = RightToLeft.No; // عنوان يمينًا وشريحة أيقونة أقصى اليمين
             head.ColumnCount = 2;
             head.RowCount = 1;
@@ -3189,7 +3189,7 @@ namespace DanChannelWindow
             // شريط جانبي 300، حاشية 12، بطاقات: هوية/حالة/جهاز/طابور/
             // أحداث (آخر 4-6 بلا تمرير جانبي)/مستخدم. الارتفاعات تقريبية
             // تتكيف مع المحتوى الحقيقي فقط (لا بيانات جهاز مخترعة).
-            TableLayoutPanel table = new TableLayoutPanel();
+            TableLayoutPanel table = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             _sidebarTable = table;
             table.RightToLeft = RightToLeft.No;
             table.Dock = DockStyle.Fill;
@@ -3222,7 +3222,7 @@ namespace DanChannelWindow
             RoundedPanel identityCard = MakeSidebarCard(1);
             identityCard.Margin = new Padding(0);
             identityCard.Padding = new Padding(12, 3, 12, 3); // عنوان+فرعي بلا قصّ أسفل البطاقة
-            TableLayoutPanel titleTable = new TableLayoutPanel();
+            TableLayoutPanel titleTable = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             titleTable.RightToLeft = RightToLeft.No;
             titleTable.ColumnCount = 2;
             titleTable.RowCount = 1;
@@ -3254,7 +3254,7 @@ namespace DanChannelWindow
             RoundedPanel statusCard = MakeSidebarCard(2);
             // جدول لا Flow: عنوان الحالة يأخذ العرض الباقي كاملًا
             // فلا يُقصّ («جارٍ الاتصال بالمستودع» كان مقصوصًا)
-            TableLayoutPanel statusRow = new TableLayoutPanel();
+            TableLayoutPanel statusRow = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             statusRow.RightToLeft = RightToLeft.No;
             statusRow.ColumnCount = 2;
             statusRow.RowCount = 1;
@@ -3355,7 +3355,7 @@ namespace DanChannelWindow
             // بطاقة المستخدم: شريف + نبض النافذة تحت الاسم
             RoundedPanel userCard = MakeSidebarCard(1);
             userCard.Padding = new Padding(12, 3, 12, 3); // اسم+نبض بلا قصّ أسفل البطاقة
-            TableLayoutPanel userTable = new TableLayoutPanel();
+            TableLayoutPanel userTable = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             userTable.RightToLeft = RightToLeft.No;
             userTable.ColumnCount = 2;
             userTable.RowCount = 2;
@@ -3388,7 +3388,7 @@ namespace DanChannelWindow
 
         private void BuildMainArea(Control host)
         {
-            TableLayoutPanel table = new TableLayoutPanel();
+            TableLayoutPanel table = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             table.RightToLeft = RightToLeft.No;
             table.Dock = DockStyle.Fill;
             table.ColumnCount = 1;
@@ -3401,7 +3401,7 @@ namespace DanChannelWindow
             host.Controls.Add(table);
 
             // الترويسة
-            TableLayoutPanel header = new TableLayoutPanel();
+            TableLayoutPanel header = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             header.RightToLeft = RightToLeft.No; // عمود 0 يسارًا (سمة) وعمود 1 يمينًا (عنوان)
             header.ColumnCount = 3;
             header.AutoSize = true;
@@ -3560,7 +3560,7 @@ namespace DanChannelWindow
             _approvalHost.Resize += delegate { SyncApprovalHost(); };
             _approvalHost.Controls.Add(_approvalPanel);
 
-            TableLayoutPanel t = new TableLayoutPanel();
+            TableLayoutPanel t = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             t.RightToLeft = RightToLeft.No;
             t.ColumnCount = 1;
             t.RowCount = 3;
@@ -3572,7 +3572,7 @@ namespace DanChannelWindow
             t.BackColor = Color.Transparent;
             _approvalPanel.Controls.Add(t, 0, 0);
 
-            TableLayoutPanel head = new TableLayoutPanel();
+            TableLayoutPanel head = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             head.RightToLeft = RightToLeft.No; // عدّ يسارًا وعنوان يمينًا
             head.ColumnCount = 3;
             head.AutoSize = true;
@@ -3610,7 +3610,7 @@ namespace DanChannelWindow
             _approvalBodyHost.Resize += delegate { LayoutStaticWrapped(); };
             t.Controls.Add(_approvalBodyHost, 0, 1);
 
-            TableLayoutPanel buttons = new TableLayoutPanel();
+            TableLayoutPanel buttons = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             buttons.RightToLeft = RightToLeft.No; // رفض عمود 0 يسارًا وموافقة عمود 1 يمينًا
             buttons.ColumnCount = 2;
             buttons.AutoSize = true;
@@ -3642,7 +3642,7 @@ namespace DanChannelWindow
 
         private Control BuildComposer()
         {
-            TableLayoutPanel table = new TableLayoutPanel();
+            TableLayoutPanel table = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             table.RightToLeft = RightToLeft.No;
             table.ColumnCount = 1;
             table.RowCount = 6;
@@ -3665,7 +3665,7 @@ namespace DanChannelWindow
             _attachChip.Margin = new Padding(0, 0, 0, 8);
             _attachChip.Tag = "panel";
             _attachChip.Visible = false;
-            TableLayoutPanel chipTable = new TableLayoutPanel();
+            TableLayoutPanel chipTable = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             chipTable.RightToLeft = RightToLeft.No;
             chipTable.ColumnCount = 2;
             chipTable.AutoSize = true;
@@ -3732,7 +3732,7 @@ namespace DanChannelWindow
             _commandPanel.Dock = DockStyle.Fill;
             _commandPanel.Tag = "bg";
             _commandPanel.Margin = new Padding(0, 0, 0, 8);
-            TableLayoutPanel cmdTable = new TableLayoutPanel();
+            TableLayoutPanel cmdTable = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             cmdTable.RightToLeft = RightToLeft.No;
             cmdTable.ColumnCount = 3;
             cmdTable.RowCount = 2;
@@ -3773,7 +3773,7 @@ namespace DanChannelWindow
             _codePanel.Dock = DockStyle.Fill;
             _codePanel.Tag = "bg";
             _codePanel.Margin = new Padding(0, 0, 0, 8);
-            TableLayoutPanel codeTable = new TableLayoutPanel();
+            TableLayoutPanel codeTable = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             codeTable.RightToLeft = RightToLeft.No;
             codeTable.ColumnCount = 4;
             codeTable.AutoSize = true;
@@ -3806,7 +3806,7 @@ namespace DanChannelWindow
 
             // صف الإدخال والإرسال: حقل 44، إرسال دائرة 44 يسار الحقل في
             // نفس السطر (سهم معكوس لليسار)، ومشبك داخل يسار الحقل
-            TableLayoutPanel sendRow = new TableLayoutPanel();
+            TableLayoutPanel sendRow = new TableLayoutPanel { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             sendRow.RightToLeft = RightToLeft.No;
             sendRow.ColumnCount = 3;
             sendRow.AutoSize = true;

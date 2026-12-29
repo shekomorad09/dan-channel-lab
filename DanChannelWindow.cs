@@ -3037,6 +3037,7 @@ namespace DanChannelWindow
             base.OnShown(e);
             LayoutStaticWrapped();
             if (_demo) { SyncApprovalHost(); LayoutStaticWrapped(); }
+            Refresh(); // إعادة رسم كاملة بعد استقرار التخطيط: لا بقايا حواف من مواضع وسيطة
             if (_chat != null) { _chat.Relayout(); _chat.ScrollToBottom(); }
         }
 

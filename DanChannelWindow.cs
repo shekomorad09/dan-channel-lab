@@ -2450,7 +2450,10 @@ namespace DanChannelWindow
                 ? "قناة دان — Dan Channel v1.2 — وضع عرض تجريبي"
                 : "قناة دان — Dan Channel v1.2";
             Font = FontCache.Get("Segoe UI", 10.5f, false);
-            DoubleBuffered = true;
+            // لا DoubleBuffered للنموذج: WS_EX_COMPOSITED كان يرسم حافة
+            // سوداء نصف شفافة أعلى/يسار كل عنصر فرعي مركّب في اللقطات.
+            // العناصر المخصصة مزدوجة التخزين بنفسها أصلًا.
+            DoubleBuffered = false;
             // التخطيط فيزيائي يدوي بالكامل (شريط جانبي يمينًا، إرسال
             // يسارًا، موافقة يمينًا/رفض يسارًا، مشبك يمينًا). لذلك النموذج
             // وكل حاويات التخطيط RightToLeft=No: حاويات .NET (Table/Flow/

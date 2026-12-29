@@ -997,7 +997,11 @@ namespace DanChannelWindow
             {
                 CreateParams cp = base.CreateParams;
                 cp.Style &= ~0x00800000;   // WS_BORDER
+                cp.Style &= ~0x00400000;   // WS_DLGFRAME
                 cp.ExStyle &= ~0x00000200; // WS_EX_CLIENTEDGE
+                cp.ExStyle &= ~0x00020000; // WS_EX_STATICEDGE
+                cp.ExStyle &= ~0x00000100; // WS_EX_WINDOWEDGE
+                cp.ExStyle &= ~0x00000001; // WS_EX_DLGMODALFRAME
                 return cp;
             }
         }
@@ -1018,6 +1022,15 @@ namespace DanChannelWindow
             if (MaximumSize.Width > 0 && w > MaximumSize.Width) w = MaximumSize.Width;
             if (MaximumSize.Height > 0 && h > MaximumSize.Height) h = MaximumSize.Height;
             return new Size(w, h);
+        }
+
+
+        // لا منطقة غير عميلة أصلًا: ويندوز كان يرسم خطًا رماديًا حادًا
+        // أعلى/يسار حدود العنصر (NC border) خارج زوايانا المدورة.
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0083 || m.Msg == 0x0085) return; // WM_NCCALCSIZE / WM_NCPAINT
+            base.WndProc(ref m);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -1131,6 +1144,7 @@ namespace DanChannelWindow
             // حاوية تخطيط (TableLayoutPanel): RightToLeft=No دائمًا حتى لا
             // تنعكس الأعمدة؛ المواضع الفيزيائية اليدوية هي المرجع الوحيد.
             RightToLeft = RightToLeft.No;
+            BorderStyle = BorderStyle.None;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         }
@@ -1141,9 +1155,22 @@ namespace DanChannelWindow
             {
                 CreateParams cp = base.CreateParams;
                 cp.Style &= ~0x00800000;   // WS_BORDER
+                cp.Style &= ~0x00400000;   // WS_DLGFRAME
                 cp.ExStyle &= ~0x00000200; // WS_EX_CLIENTEDGE
+                cp.ExStyle &= ~0x00020000; // WS_EX_STATICEDGE
+                cp.ExStyle &= ~0x00000100; // WS_EX_WINDOWEDGE
+                cp.ExStyle &= ~0x00000001; // WS_EX_DLGMODALFRAME
                 return cp;
             }
+        }
+
+
+        // لا منطقة غير عميلة أصلًا: ويندوز كان يرسم خطًا رماديًا حادًا
+        // أعلى/يسار حدود العنصر (NC border) خارج زوايانا المدورة.
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0083 || m.Msg == 0x0085) return; // WM_NCCALCSIZE / WM_NCPAINT
+            base.WndProc(ref m);
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
@@ -1207,7 +1234,11 @@ namespace DanChannelWindow
             {
                 CreateParams cp = base.CreateParams;
                 cp.Style &= ~0x00800000;   // WS_BORDER
+                cp.Style &= ~0x00400000;   // WS_DLGFRAME
                 cp.ExStyle &= ~0x00000200; // WS_EX_CLIENTEDGE
+                cp.ExStyle &= ~0x00020000; // WS_EX_STATICEDGE
+                cp.ExStyle &= ~0x00000100; // WS_EX_WINDOWEDGE
+                cp.ExStyle &= ~0x00000001; // WS_EX_DLGMODALFRAME
                 return cp;
             }
         }
@@ -1250,7 +1281,11 @@ namespace DanChannelWindow
             {
                 CreateParams cp = base.CreateParams;
                 cp.Style &= ~0x00800000;   // WS_BORDER
+                cp.Style &= ~0x00400000;   // WS_DLGFRAME
                 cp.ExStyle &= ~0x00000200; // WS_EX_CLIENTEDGE
+                cp.ExStyle &= ~0x00020000; // WS_EX_STATICEDGE
+                cp.ExStyle &= ~0x00000100; // WS_EX_WINDOWEDGE
+                cp.ExStyle &= ~0x00000001; // WS_EX_DLGMODALFRAME
                 return cp;
             }
         }
@@ -1296,7 +1331,11 @@ namespace DanChannelWindow
             {
                 CreateParams cp = base.CreateParams;
                 cp.Style &= ~0x00800000;   // WS_BORDER
+                cp.Style &= ~0x00400000;   // WS_DLGFRAME
                 cp.ExStyle &= ~0x00000200; // WS_EX_CLIENTEDGE
+                cp.ExStyle &= ~0x00020000; // WS_EX_STATICEDGE
+                cp.ExStyle &= ~0x00000100; // WS_EX_WINDOWEDGE
+                cp.ExStyle &= ~0x00000001; // WS_EX_DLGMODALFRAME
                 return cp;
             }
         }
@@ -1416,7 +1455,11 @@ namespace DanChannelWindow
             {
                 CreateParams cp = base.CreateParams;
                 cp.Style &= ~0x00800000;   // WS_BORDER
+                cp.Style &= ~0x00400000;   // WS_DLGFRAME
                 cp.ExStyle &= ~0x00000200; // WS_EX_CLIENTEDGE
+                cp.ExStyle &= ~0x00020000; // WS_EX_STATICEDGE
+                cp.ExStyle &= ~0x00000100; // WS_EX_WINDOWEDGE
+                cp.ExStyle &= ~0x00000001; // WS_EX_DLGMODALFRAME
                 return cp;
             }
         }

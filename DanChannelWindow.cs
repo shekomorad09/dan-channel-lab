@@ -991,6 +991,18 @@ namespace DanChannelWindow
             FlatAppearance.BorderSize = 0;
         }
 
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.Style &= ~0x00800000;   // WS_BORDER
+                cp.ExStyle &= ~0x00000200; // WS_EX_CLIENTEDGE
+                return cp;
+            }
+        }
+
+
         public override Size GetPreferredSize(Size proposedSize)
         {
             Size textSize = TextRenderer.MeasureText(Text, Font);
@@ -1123,6 +1135,17 @@ namespace DanChannelWindow
                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         }
 
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.Style &= ~0x00800000;   // WS_BORDER
+                cp.ExStyle &= ~0x00000200; // WS_EX_CLIENTEDGE
+                return cp;
+            }
+        }
+
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -1178,6 +1201,18 @@ namespace DanChannelWindow
             Margin = new Padding(4, 6, 2, 0);
         }
 
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.Style &= ~0x00800000;   // WS_BORDER
+                cp.ExStyle &= ~0x00000200; // WS_EX_CLIENTEDGE
+                return cp;
+            }
+        }
+
+
         protected override void OnPaint(PaintEventArgs e)
         {
             MaterialDraw.Prepare(e.Graphics);
@@ -1207,6 +1242,17 @@ namespace DanChannelWindow
             Size = new Size(36, 36);
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.Style &= ~0x00800000;   // WS_BORDER
+                cp.ExStyle &= ~0x00000200; // WS_EX_CLIENTEDGE
+                return cp;
+            }
         }
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -1243,6 +1289,18 @@ namespace DanChannelWindow
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.Style &= ~0x00800000;   // WS_BORDER
+                cp.ExStyle &= ~0x00000200; // WS_EX_CLIENTEDGE
+                return cp;
+            }
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -1349,6 +1407,18 @@ namespace DanChannelWindow
             // شريط تمرير مرسوم يدويًا على اليسار الفيزيائي (اتفاق RTL):
             // VScrollBar الأصلي فاتح اللون دائمًا ولا يُلوَّن في WinForms،
             // فاستُبدل بمسار/مقبض مدورين بألوان التوكنات (سحب + نقر صفحة).
+        }
+
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.Style &= ~0x00800000;   // WS_BORDER
+                cp.ExStyle &= ~0x00000200; // WS_EX_CLIENTEDGE
+                return cp;
+            }
         }
 
         public void SetTheme(MaterialTokens tokens)
@@ -2439,8 +2509,8 @@ namespace DanChannelWindow
         private void PopulateDemo()
         {
             string demoLabel = "وضع عرض تجريبي — لا تنفيذ ولا إرسال";
-            SetConnectionStatus(1, demoLabel,
-                "بيانات عينة لمعاينة الواجهة فقط. لا اتصال بالمستودع ولا بالنواة.", false);
+            SetConnectionStatus(1, "وضع عرض تجريبي",
+                demoLabel + ". بيانات عينة لمعاينة الواجهة فقط، لا اتصال بالمستودع ولا بالنواة.", false);
             _headerCheckLabel.Text = demoLabel;
             _deviceText.Text = "\u200Eshekomorad09/dan-channel\u200E (عينة)";
             _workdirText.Text = "\u200ED:\\DanChannel\u200E (عينة)";
@@ -2902,6 +2972,7 @@ namespace DanChannelWindow
         {
             base.OnShown(e);
             LayoutStaticWrapped();
+            if (_demo) { SyncApprovalHost(); LayoutStaticWrapped(); }
             if (_chat != null) { _chat.Relayout(); _chat.ScrollToBottom(); }
         }
 
@@ -3089,6 +3160,7 @@ namespace DanChannelWindow
             // بطاقة الهوية: صورة رمزية 36 يمينًا ونصوص بجانبها
             RoundedPanel identityCard = MakeSidebarCard(1);
             identityCard.Margin = new Padding(0);
+            identityCard.Padding = new Padding(12, 3, 12, 3); // عنوان+فرعي بلا قصّ أسفل البطاقة
             TableLayoutPanel titleTable = new TableLayoutPanel();
             titleTable.RightToLeft = RightToLeft.No;
             titleTable.ColumnCount = 2;
@@ -3221,6 +3293,7 @@ namespace DanChannelWindow
 
             // بطاقة المستخدم: شريف + نبض النافذة تحت الاسم
             RoundedPanel userCard = MakeSidebarCard(1);
+            userCard.Padding = new Padding(12, 3, 12, 3); // اسم+نبض بلا قصّ أسفل البطاقة
             TableLayoutPanel userTable = new TableLayoutPanel();
             userTable.RightToLeft = RightToLeft.No;
             userTable.ColumnCount = 2;
@@ -3416,6 +3489,7 @@ namespace DanChannelWindow
             _approvalPanel.Padding = new Padding(2, 2, 2, 4);
             _approvalPanel.Margin = new Padding(16, 8, 16, 8);
             _approvalPanel.Radius = 12;
+            _approvalPanel.Shadow = false; // حدود التحذير تكفي، بلا إزاحة ظل فارغة
             _approvalPanel.BorderWidth = 1.5f;
             _approvalPanel.ForceBorder = true;
             _approvalPanel.Tag = "amberCard";

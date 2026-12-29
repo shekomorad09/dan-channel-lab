@@ -2657,9 +2657,9 @@ namespace DanChannelWindow
             {
                 // التسمية عمود عربي يمينًا والقيمة معزولة LTR يسارًا (انظر
                 // MakeDeviceRow): لا ترتيب bidi ملتبس داخل سطر واحد
-                _deviceText.Text = "\u2066" + RepoLabel() + "\u2069";
+                _deviceText.Text = RepoLabel(); // العمود نفسه عزل LTR؛ رموز العزل تُرسم صناديق منقطة
                 _workdirText.Text = _workdir.Length > 0
-                    ? "\u2066" + _workdir + "\u2069" : "غير مضبوط";
+                    ? _workdir : "غير مضبوط";
                 // سطران بصريان فقط عند عرض البطاقة، بلا قصّ أسفلها
                 _deviceNote.Text = "التنفيذ عند النواة فقط؛ النافذة للعرض والإرسال والموافقة.";
             }
@@ -2726,8 +2726,8 @@ namespace DanChannelWindow
             SetConnectionStatus(1, "وضع عرض تجريبي",
                 "بيانات عينة لمعاينة الواجهة فقط، لا اتصال بالمستودع ولا بالنواة.", false);
             _headerCheckLabel.Text = demoLabel;
-            _deviceText.Text = "\u2066shekomorad09/dan-channel\u2069";
-            _workdirText.Text = "\u2066D:\\DanChannel\u2069";
+            _deviceText.Text = "shekomorad09/dan-channel";
+            _workdirText.Text = "D:\\DanChannel";
             _lastCheckLabel.Text = "آخر فحص: لم يحدث بعد";
             _deviceNote.Text = "التنفيذ عند النواة فقط؛ النافذة للعرض والإرسال والموافقة.";
             // نبض عينة ظاهر في بطاقة المستخدم كما الحقيقي، بلا أي كتابة ملف

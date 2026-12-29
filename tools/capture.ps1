@@ -183,7 +183,7 @@ function Capture-Demo([string]$Arg, [string]$Prefix, [bool]$WantTree) {
             if ($ix -gt 4 -and $iy -gt 4) {
               # Placeholder overlays the input by design.
               $names = "$($ka.name)|$($kb.name)"
-              if ($names -match 'اكتب رسالة لدان') { continue } # placeholder overlays input/host by design (same bounds)
+              if ($ix -eq $ka.w -and $iy -eq $ka.h) { continue } # exact-bounds overlay (placeholder over input/host) by design
               if (($ka.name -eq '' -or $kb.name -eq '') -and ($ix * $iy) -lt 900) { continue }
               $violations += "overlap: '$($ka.name)' x '$($kb.name)' ${ix}x${iy}"
             }

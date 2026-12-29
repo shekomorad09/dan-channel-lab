@@ -4350,6 +4350,8 @@ namespace DanChannelWindow
             _inputPlaceholder.Text = "اكتب رسالة لدان";
             _inputPlaceholder.Font = FontCache.Get("Segoe UI", 10.5f, false);
             _inputPlaceholder.Dock = DockStyle.Fill;
+            _inputPlaceholder.Height = Ui.S(44);
+            _inputPlaceholder.MaximumSize = new Size(0, Ui.S(44));
             _inputPlaceholder.Margin = new Padding(0);
             _inputPlaceholder.Tag = "placeholder";
             _inputPlaceholder.AccessibleName = "اكتب رسالة لدان";
@@ -4376,6 +4378,8 @@ namespace DanChannelWindow
             PlainPanel inputHost = new PlainPanel();
             inputHost.RightToLeft = RightToLeft.No;
             inputHost.Dock = DockStyle.Fill;
+            inputHost.Height = Ui.S(44);
+            inputHost.MaximumSize = new Size(0, Ui.S(44));
             inputHost.Margin = new Padding(0);
             inputHost.Tag = "pillHost";
             inputHost.BackColor = Color.Transparent;

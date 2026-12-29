@@ -1489,7 +1489,6 @@ namespace DanChannelWindow
         private int _layoutWidth = -1;
         private MaterialTokens _tokens = MaterialTokens.Light();
         private readonly Dictionary<int, SolidBrush> _brushCache = new Dictionary<int, SolidBrush>();
-        private Bitmap _backBuffer = null; // مخزن خلفي خاص: BufferedGraphics كان يترك حافة سوداء نصف شفافة أعلى/يسار
         private int _hoverItem = -1;
         private int _hoverHit = 0; // 1=نسخ 2=حفظ
         private int _pressedItem = -1;
@@ -1569,7 +1568,6 @@ namespace DanChannelWindow
             {
                 foreach (SolidBrush b in _brushCache.Values) b.Dispose();
                 _brushCache.Clear();
-                if (_backBuffer != null) { _backBuffer.Dispose(); _backBuffer = null; }
             }
             base.Dispose(disposing);
         }
@@ -1958,24 +1956,24 @@ namespace DanChannelWindow
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            // تخزين مزدوج يدوي بصورة نقطية خاصة بدل BufferedGraphics
-            // وWS_EX_COMPOSITED معًا: الأول كان يرسم حافة سوداء نصف
-            // شفافة 1px أعلى/يسار حدود المحادثة (مقاسة بالبكسل:
-            // 124,125,127 فوق ChatBg)، والثاني خطًا رماديًا مشابهًا.
-            // الصورة الخاصة تُرسم كاملة ثم تُلصق بلا إزاحة فلا حافة.
+            // تخزين مزدوج BufferedGraphics (نص ClearType سليم؛ صورة
+            // نقطية خاصة شوّهت العربية). الحافة السوداء نصف الشفافة
+            // 1px أعلى/يسار (مقاسة 124,125,127 فوق ChatBg) تُعالج
+            // من مصدرها بإطفاء DoubleBuffered عن لوحتي الفاصل،
+            // ويُعاد طلاء الصف/العمود الأول بلون الخلفية حزام أمان:
+            // لا محتوى هناك أصلًا (المقبض يبدأ x=1 وy=4).
             if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
-            if (_backBuffer == null || _backBuffer.Width != ClientSize.Width ||
-                _backBuffer.Height != ClientSize.Height)
+            using (BufferedGraphics buffer = BufferedGraphicsManager.Current.Allocate(
+                e.Graphics, ClientRectangle))
             {
-                if (_backBuffer != null) _backBuffer.Dispose();
-                _backBuffer = new Bitmap(ClientSize.Width, ClientSize.Height);
+                MaterialDraw.Prepare(buffer.Graphics);
+                PaintContent(buffer.Graphics);
+                buffer.Render(e.Graphics);
             }
-            using (Graphics g = Graphics.FromImage(_backBuffer))
-            {
-                MaterialDraw.Prepare(g);
-                PaintContent(g);
-            }
-            e.Graphics.DrawImageUnscaled(_backBuffer, 0, 0);
+            e.Graphics.FillRectangle(Brush(_tokens.ChatBg),
+                0, 0, ClientSize.Width, 1);
+            e.Graphics.FillRectangle(Brush(_tokens.ChatBg),
+                0, 0, 1, ClientSize.Height);
         }
 
         private void PaintContent(Graphics g)
@@ -2604,9 +2602,7 @@ namespace DanChannelWindow
             else if (_startupError.Length > 0)
             {
                 SetConnectionStatus(2, "تعذر البدء", _startupError, true);
-                _composerStatus.Text = _startupError;
-                _composerStatusIsError = true;
-                _composerStatus.ForeColor = Tokens.Error;
+                SetComposerStatus(_startupError, true);
                 _sendBtn.Enabled = false;
             }
             else
@@ -3582,6 +3578,7 @@ namespace DanChannelWindow
             _chat.Tag = "bg";
             _chat.CopyHandler = delegate(string text)
             {
+                if (_demo) { SetComposerStatus("", false); return; } // عينة: لا نسخ ولا حالة
                 try
                 {
                     Clipboard.SetText(text == null ? "" : text);
@@ -3594,6 +3591,7 @@ namespace DanChannelWindow
             };
             _chat.SaveFileHandler = delegate(string name, string base64)
             {
+                if (_demo) { SetComposerStatus("", false); return; } // عينة بلا محتوى: لا خطأ أحمر
                 SaveAttachmentCopy(name, base64);
             };
             _chat.Resize += delegate { _resizeTimer.Stop(); _resizeTimer.Start(); };
@@ -4044,6 +4042,7 @@ namespace DanChannelWindow
 
             _composerStatus = MakeStaticWrapped("", 8.5f, false, "muted", 0);
             _composerStatus.Margin = new Padding(0, 8, 0, 0);
+            _composerStatus.Visible = false; // فارغًا لا يحجز صفًا: المحادثة تأخذ ارتفاعه
             table.Controls.Add(_composerStatus, 0, 5);
 
             UpdateArgsHint();
@@ -4151,6 +4150,7 @@ namespace DanChannelWindow
         private void SetComposerStatus(string text, bool isError)
         {
             _composerStatus.Text = text;
+            _composerStatus.Visible = text != null && text.Length > 0;
             _composerStatusIsError = isError;
             _composerStatus.ForeColor = isError ? Tokens.Error : MutedColor;
             LayoutStaticWrapped();

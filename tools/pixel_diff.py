@@ -9,6 +9,7 @@ for name in pairs:
         out["files"][name] = {"error": "missing baseline or current"}
         continue
     a = Image.open(base_p).convert("RGB"); b = Image.open(cur_p).convert("RGB")
+    base_size = "%dx%d" % a.size; cur_size = "%dx%d" % b.size
     w = min(a.width, b.width); h = min(a.height, b.height)
     a = a.crop((0,0,w,h)); b = b.crop((0,0,w,h))
     pa = list(a.getdata()); pb = list(b.getdata())
@@ -19,7 +20,7 @@ for name in pairs:
         if d > 16: diff += 1
     out["files"][name] = {
         "comparedSize": "%dx%d" % (w,h),
-        "sizeMismatch": (a.size != b.size),
+        "baselineSize": base_size, "currentSize": cur_size, "sizeMismatch": (base_size != cur_size),
         "changedPixelsPct": round(100.0*diff/len(pa), 3),
         "meanMaxChannelDiff": round(total_abs/len(pa), 3),
     }

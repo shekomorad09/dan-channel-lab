@@ -9,6 +9,7 @@ public static class LabMouse {
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
   [DllImport("user32.dll")] public static extern int ChangeDisplaySettings(ref DEVMODE devMode, int flags);
   [DllImport("user32.dll")] public static extern bool EnumDisplaySettings(string deviceName, int modeNum, ref DEVMODE devMode);
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
@@ -35,8 +36,8 @@ foreach ($f in @('config.json','token.dpapi','gui-heartbeat.json','approval-resp
 }
 
 function Screen-Size {
-  $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  return "$($b.Width)x$($b.Height)"
+  # GetSystemMetrics, not Screen.Bounds (cached before display change)
+  return "$([LabMouse]::GetSystemMetrics(0))x$([LabMouse]::GetSystemMetrics(1))"
 }
 
 # Attempt 1366x768 (Sherif laptop class); record honestly what sticks.
@@ -70,10 +71,11 @@ try {
 } catch { $dpiAttempt.note = $_.Exception.Message }
 
 function Save-Screenshot([string]$Name) {
-  $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+  $bw = [LabMouse]::GetSystemMetrics(0); $bh = [LabMouse]::GetSystemMetrics(1)
+  $b = New-Object System.Drawing.Rectangle 0, 0, $bw, $bh
+  $bmp = New-Object System.Drawing.Bitmap $bw, $bh
   $g = [System.Drawing.Graphics]::FromImage($bmp)
-  $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)
+  $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
   $bmp.Save((Join-Path (Get-Location) $Name), [System.Drawing.Imaging.ImageFormat]::Png)
   $sum = 0.0; $n = 0
   for ($x = 0; $x -lt $bmp.Width; $x += 40) { for ($y = 0; $y -lt $bmp.Height; $y += 40) {
@@ -85,8 +87,7 @@ function Save-Screenshot([string]$Name) {
 }
 
 function Click-Chat {
-  $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  [void][LabMouse]::SetCursorPos([int]($b.Width * 0.35), [int]($b.Height * 0.4))
+  [void][LabMouse]::SetCursorPos([int]([LabMouse]::GetSystemMetrics(0) * 0.3), 170)
   [LabMouse]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
   [LabMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
   Start-Sleep -Milliseconds 400
@@ -171,7 +172,7 @@ function Capture-Demo([string]$Arg, [string]$Prefix, [bool]$WantTree) {
           }
           $pid2 = ($parent.GetRuntimeId() -join '.')
           if (-not $byParent.ContainsKey($pid2)) { $byParent[$pid2] = @() }
-          $byParent[$pid2] += @{ name=$e.Current.Name; x=$r.X; y=$r.Y; w=$r.Width; h=$r.Height }
+          $byParent[$pid2] += @{ name=$e.Current.Name; class=$e.Current.ClassName; x=$r.X; y=$r.Y; w=$r.Width; h=$r.Height }
         }
         foreach ($k in $byParent.Keys) {
           $kids = $byParent[$k]
@@ -182,7 +183,7 @@ function Capture-Demo([string]$Arg, [string]$Prefix, [bool]$WantTree) {
             if ($ix -gt 4 -and $iy -gt 4) {
               # Placeholder overlays the input by design.
               $names = "$($ka.name)|$($kb.name)"
-              if ($names -match 'اكتب رسالة لدان') { continue } # placeholder over input by design
+              if ($names -match 'اكتب رسالة لدان' -and ($ka.class -match 'EDIT' -or $kb.class -match 'EDIT')) { continue } # placeholder over input by design
               if (($ka.name -eq '' -or $kb.name -eq '') -and ($ix * $iy) -lt 900) { continue }
               $violations += "overlap: '$($ka.name)' x '$($kb.name)' ${ix}x${iy}"
             }

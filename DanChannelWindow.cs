@@ -1489,6 +1489,7 @@ namespace DanChannelWindow
         private int _layoutWidth = -1;
         private MaterialTokens _tokens = MaterialTokens.Light();
         private readonly Dictionary<int, SolidBrush> _brushCache = new Dictionary<int, SolidBrush>();
+        private Bitmap _backBuffer = null; // مخزن خلفي خاص: BufferedGraphics كان يترك حافة سوداء نصف شفافة أعلى/يسار
         private int _hoverItem = -1;
         private int _hoverHit = 0; // 1=نسخ 2=حفظ
         private int _pressedItem = -1;
@@ -1568,6 +1569,7 @@ namespace DanChannelWindow
             {
                 foreach (SolidBrush b in _brushCache.Values) b.Dispose();
                 _brushCache.Clear();
+                if (_backBuffer != null) { _backBuffer.Dispose(); _backBuffer = null; }
             }
             base.Dispose(disposing);
         }
@@ -1649,7 +1651,7 @@ namespace DanChannelWindow
             if (thumbH < 36) thumbH = 36;
             if (thumbH > trackH) thumbH = trackH;
             int y = 4 + (trackH - thumbH) * _scrollValue / MaxScroll;
-            return new Rectangle(0, y, ScrollWidth, thumbH);
+            return new Rectangle(1, y, ScrollWidth - 2, thumbH);
         }
 
         private void DrawScrollbar(Graphics g)
@@ -1657,10 +1659,13 @@ namespace DanChannelWindow
             Rectangle thumb = ScrollThumbRect();
             if (thumb.IsEmpty) return;
             // مقبض فقط بلا مسار كامل الارتفاع (كان يبدو خطًا عموديًا)
+            // مقبض مرئي في الفاتح: Border كان شبه مختفٍ فوق ChatBg،
+            // فالأساس SecondaryText بشفافية 150 والتحويم/السحب كامل
             Color thumbColor = Focused && ShowFocusCues ? _tokens.Primary
                 : (_scrollHover || _scrollDragging)
-                ? _tokens.SecondaryText : _tokens.Border;
-            using (System.Drawing.Drawing2D.GraphicsPath path = MaterialDraw.RoundedRect(thumb, 4))
+                ? _tokens.SecondaryText
+                : MaterialTokens.WithAlpha(_tokens.SecondaryText, 150);
+            using (System.Drawing.Drawing2D.GraphicsPath path = MaterialDraw.RoundedRect(thumb, 3))
                 g.FillPath(Brush(thumbColor), path);
         }
 
@@ -1953,16 +1958,24 @@ namespace DanChannelWindow
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            // تخزين مزدوج يدوي (BufferedGraphics) بدل WS_EX_COMPOSITED:
-            // بلا وميض عند التمرير وبلا خط رمادي على حدود العنصر
+            // تخزين مزدوج يدوي بصورة نقطية خاصة بدل BufferedGraphics
+            // وWS_EX_COMPOSITED معًا: الأول كان يرسم حافة سوداء نصف
+            // شفافة 1px أعلى/يسار حدود المحادثة (مقاسة بالبكسل:
+            // 124,125,127 فوق ChatBg)، والثاني خطًا رماديًا مشابهًا.
+            // الصورة الخاصة تُرسم كاملة ثم تُلصق بلا إزاحة فلا حافة.
             if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
-            using (BufferedGraphics buffer = BufferedGraphicsManager.Current.Allocate(
-                e.Graphics, ClientRectangle))
+            if (_backBuffer == null || _backBuffer.Width != ClientSize.Width ||
+                _backBuffer.Height != ClientSize.Height)
             {
-                MaterialDraw.Prepare(buffer.Graphics);
-                PaintContent(buffer.Graphics);
-                buffer.Render(e.Graphics);
+                if (_backBuffer != null) _backBuffer.Dispose();
+                _backBuffer = new Bitmap(ClientSize.Width, ClientSize.Height);
             }
+            using (Graphics g = Graphics.FromImage(_backBuffer))
+            {
+                MaterialDraw.Prepare(g);
+                PaintContent(g);
+            }
+            e.Graphics.DrawImageUnscaled(_backBuffer, 0, 0);
         }
 
         private void PaintContent(Graphics g)
@@ -2635,6 +2648,7 @@ namespace DanChannelWindow
                 _resizeTimer.Stop();
                 if (_chat != null) _chat.Relayout();
                 LayoutStaticWrapped();
+                if (!_demo) RefreshLogTail(); // الأحداث تمتلئ بارتفاعها الجديد فورًا
             };
             // استئناف من النوم: استطلاع فوري + إعادة كتابة النبض
             Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -2686,6 +2700,8 @@ namespace DanChannelWindow
             _logList.Items.Add("21:58\tطلب موافقة معلّق");
             _logList.Items.Add("21:52\tتم إنشاء نسخة احتياطية");
             _logList.Items.Add("21:47\tرسالة جديدة من دان");
+            _logList.Items.Add("21:41\tتم تنفيذ أمر بنجاح");
+            _logList.Items.Add("21:36\tرسالة جديدة من شريف");
 
             List<ChatItem> items = new List<ChatItem>();
             ChatItem danHello = new ChatItem();
@@ -3234,10 +3250,22 @@ namespace DanChannelWindow
             // طرح عرض الفاصل نفسه حتى يكون الشريط الجانبي 300 فعلًا
             _split.SplitterDistance = 1150 - Ui.S(300) - _split.SplitterWidth;
             _split.Tag = "bg";
+            // لوحتا الفاصل تُنشآن داخليًا بـ DoubleBuffered افتراضي
+            // (WS_EX_COMPOSITED) فيرسم ويندوز حافة رمادية أعلى/يسار
+            // أبنائهما؛ الخاصية محمية فتُطفأ بالانعكاس صراحة
+            DisableDoubleBuffering(_split.Panel1);
+            DisableDoubleBuffering(_split.Panel2);
             Controls.Add(_split);
 
             BuildMainArea(_split.Panel1);
             BuildSidebar(_split.Panel2);
+        }
+
+        private static void DisableDoubleBuffering(Control control)
+        {
+            PropertyInfo prop = typeof(Control).GetProperty("DoubleBuffered",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            if (prop != null) prop.SetValue(control, false, null);
         }
 
         private RoundedPanel MakeSidebarCard(int rows)
@@ -3254,7 +3282,7 @@ namespace DanChannelWindow
             card.Shadow = false;
             card.SuppressLightBorder = false; // حدود توكن ناعمة مقصودة تحدد البطاقة، لا خط فاصل حاد
             card.Padding = new Padding(12, 6, 12, 6); // عمودي 6: يوفر 4px لكل بطاقة لميزانية الحالة/الجهاز
-            card.Margin = new Padding(0, 8, 0, 0);
+            card.Margin = new Padding(0, 6, 0, 0); // فجوة 6: توفر ارتفاعًا للهوية/المستخدم/الأحداث
             card.Tag = "panel";
             card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             return card;
@@ -3310,23 +3338,24 @@ namespace DanChannelWindow
             // قائمة 34)، أحداث قائمة 85 عند الحد الأدنى (137 - هامش
             // 8 - حشوة 12 - عنوان 32 = 4 أسطر × 21 + 1)، مستخدم 36
             // (صورة 36) — فتظهر البطاقات الست كلها بلا قصّ
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 50f));  // هوية
+            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 60f));  // هوية: عنوان+فرعي بلا قصّ
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, 100f)); // حالة
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, 158f)); // جهاز (صفوف مدمجة)
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, 78f));  // طابور
             table.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));  // أحداث
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 56f));  // مستخدم
+            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 62f));  // مستخدم: اسم+نبض بلا قصّ علوي
             host.Controls.Add(table);
 
             // بطاقة الهوية: صورة رمزية 36 يمينًا ونصوص بجانبها
             RoundedPanel identityCard = MakeSidebarCard(1);
             identityCard.Margin = new Padding(0);
-            identityCard.Padding = new Padding(12, 3, 12, 3); // عنوان+فرعي بلا قصّ أسفل البطاقة
+            identityCard.Padding = new Padding(12, 4, 12, 4); // عنوان+فرعي بلا قصّ أسفل البطاقة
             TableLayoutPanel titleTable = new PlainTable { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             titleTable.RightToLeft = RightToLeft.No;
             titleTable.ColumnCount = 2;
             titleTable.RowCount = 1;
             titleTable.AutoSize = true;
+            titleTable.Margin = new Padding(0);
             titleTable.Dock = DockStyle.Fill;
             titleTable.Tag = null;
             titleTable.BackColor = Color.Transparent;
@@ -3338,10 +3367,19 @@ namespace DanChannelWindow
             titleFlow.FlowDirection = FlowDirection.TopDown;
             titleFlow.WrapContents = false;
             titleFlow.AutoSize = true;
+            titleFlow.Margin = new Padding(0);
             titleFlow.Tag = null;
             titleFlow.BackColor = Color.Transparent;
-            titleFlow.Controls.Add(MakeLabel("قناة دان", 13f, true, "text"));
-            titleFlow.Controls.Add(MakeLabel("النافذة \u200Ev1.2\u200E · \u200EDan Channel\u200E", 8.5f, false, "muted"));
+            // ارتفاعات صريحة للعربية: الافتراضي (25/15) كان يقصّ
+            // نقاط العنوان وذيول الفرعي عند حدّي الملصق والبطاقة
+            Label identityTitle = MakeLabel("قناة دان", 13f, true, "text");
+            identityTitle.Margin = new Padding(0);
+            identityTitle.MinimumSize = new Size(0, 30);
+            Label identitySub = MakeLabel("النافذة \u200Ev1.2\u200E · \u200EDan Channel\u200E", 8.5f, false, "muted");
+            identitySub.Margin = new Padding(0, 2, 0, 0);
+            identitySub.MinimumSize = new Size(0, 19);
+            titleFlow.Controls.Add(identityTitle);
+            titleFlow.Controls.Add(identitySub);
             AvatarControl sideAvatar = new AvatarControl();
             sideAvatar.Size = new Size(Ui.S(36), Ui.S(36));
             sideAvatar.Margin = new Padding(8, 0, 0, 0);
@@ -3396,16 +3434,16 @@ namespace DanChannelWindow
             _workdirText.Margin = new Padding(0, 3, 0, 0);
             deviceCard.Controls.Add(_workdirText, 0, 2);
             _lastCheckLabel = MakeLabel("آخر فحص: لم يحدث بعد", 8.5f, false, "muted");
-            _lastCheckLabel.Margin = new Padding(0, 4, 0, 0);
+            _lastCheckLabel.Margin = new Padding(0, 3, 0, 0);
             deviceCard.Controls.Add(_lastCheckLabel, 0, 3);
             _deviceNote = MakeStaticWrapped("", 8.5f, false, "muted", 24);
-            _deviceNote.Margin = new Padding(0, 3, 0, 0);
+            _deviceNote.Margin = new Padding(0, 2, 0, 0); // سطراها داخل البطاقة لا عند حدها
             deviceCard.Controls.Add(_deviceNote, 0, 4);
             table.Controls.Add(deviceCard, 0, 2);
 
             RoundedPanel queueCard = MakeSidebarCard(2);
             queueCard.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            queueCard.RowStyles.Add(new RowStyle(SizeType.Absolute, 34f));
+            queueCard.RowStyles.Add(new RowStyle(SizeType.Absolute, 28f)); // داخل البطاقة بلا فيض سفلي
             queueCard.Controls.Add(MakeCardHeading("الطابور (قضايا مفتوحة)", IconKind.List), 0, 0);
             _queueList = new ListBox();
             _queueList.RightToLeft = RightToLeft.Yes; // عناصر عربية محاذاة يمينًا
@@ -3436,10 +3474,10 @@ namespace DanChannelWindow
             _logList.IntegralHeight = false;
             // رسم يدوي RTL: وقت معزول LTR يمينًا ورسالة تُقصّ بنقاط
             // حذف عند طرفها الأيسر، بحشوة جانبية فلا قصّ من أي جهة.
-            // ارتفاع السطر 21 = 1.5em عند 8.5pt تقريبًا.
+            // ارتفاع السطر 20 عند 8.5pt، والنص موسّط عموديًا فيه.
             _logList.RightToLeft = RightToLeft.No;
             _logList.DrawMode = DrawMode.OwnerDrawFixed;
-            _logList.ItemHeight = Ui.S(21);
+            _logList.ItemHeight = Ui.S(20); // 8 أحداث تملأ البطاقة مكبّرًا بلا تمرير
             _logList.DrawItem += DrawLogItem;
             _logList.MouseMove += OnLogMouseMove;
             _logTip = new ToolTip();
@@ -3448,12 +3486,13 @@ namespace DanChannelWindow
 
             // بطاقة المستخدم: شريف + نبض النافذة تحت الاسم
             RoundedPanel userCard = MakeSidebarCard(1);
-            userCard.Padding = new Padding(12, 3, 12, 3); // اسم+نبض بلا قصّ أسفل البطاقة
+            userCard.Padding = new Padding(12, 4, 12, 4); // اسم+نبض بلا قصّ علوي/سفلي
             TableLayoutPanel userTable = new PlainTable { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
             userTable.RightToLeft = RightToLeft.No;
             userTable.ColumnCount = 2;
             userTable.RowCount = 2;
             userTable.AutoSize = true;
+            userTable.Margin = new Padding(0);
             userTable.Dock = DockStyle.Fill;
             userTable.Tag = null;
             userTable.BackColor = Color.Transparent;
@@ -3463,9 +3502,11 @@ namespace DanChannelWindow
             userLabel.Font = FontCache.GetSemibold(11f);
             userLabel.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             userLabel.Margin = new Padding(0);
+            userLabel.MinimumSize = new Size(0, 26); // نقاط «شريف» كانت مقصوصة أعلى ملصق 20
             _heartbeatLabel = MakeLabel("", 8.5f, false, "muted");
             _heartbeatLabel.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _heartbeatLabel.Margin = new Padding(0, 2, 0, 0);
+            _heartbeatLabel.MinimumSize = new Size(0, 19);
             AvatarControl userAvatar = new AvatarControl();
             userAvatar.Letter = "ش";
             userAvatar.Size = new Size(Ui.S(36), Ui.S(36));
@@ -3500,7 +3541,7 @@ namespace DanChannelWindow
             header.ColumnCount = 3;
             header.AutoSize = true;
             header.Dock = DockStyle.Fill;
-            header.Padding = new Padding(16, 8, 16, 8); // ترويسة ~60
+            header.Padding = new Padding(16, 6, 16, 6); // ترويسة أدمج: ارتفاع أكثر للمحادثة
             header.Tag = "bg";
             // RTL يدوي: صورة رمزية وعنوان يمينًا وزر السمة يسارًا فيزيائيًا
             header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -3593,7 +3634,7 @@ namespace DanChannelWindow
                     int left = hostWidth - width - 16;
                     if (left < 0) left = 0; // مضيف أضيق من 336: لا خروج يسارًا
                     if (_approvalPanel.Left != left) _approvalPanel.Left = left;
-                    if (_approvalPanel.Top != 8) _approvalPanel.Top = 8;
+                    if (_approvalPanel.Top != 4) _approvalPanel.Top = 4;
                     AdaptApprovalButtons(width);
                     _approvalPanel.PerformLayout();
                 }
@@ -3612,7 +3653,7 @@ namespace DanChannelWindow
             if (_approveBtn == null || _rejectBtn == null) return;
             bool narrow = panelWidth < Ui.S(420);
             float size = narrow ? 9f : 10.5f;
-            Padding pad = narrow ? new Padding(4, 8, 4, 8) : new Padding(12, 8, 12, 8);
+            Padding pad = narrow ? new Padding(4, 5, 4, 5) : new Padding(12, 5, 12, 5); // أدمج: المحادثة فوق البطاقة تكفي فقاعة الطرفية كاملة
             if (_approveBtn.Font.Size != size)
                 _approveBtn.Font = FontCache.Get("Segoe UI", size, true);
             if (_rejectBtn.Font.Size != size)
@@ -3643,7 +3684,7 @@ namespace DanChannelWindow
             _approvalPanel.MaximumSize = new Size(Ui.S(500), 0);
             _approvalPanel.Width = Ui.S(500);
             _approvalPanel.Padding = new Padding(2, 2, 2, 4);
-            _approvalPanel.Margin = new Padding(16, 8, 16, 8);
+            _approvalPanel.Margin = new Padding(16, 4, 16, 4); // المضيف يحجز مكانها في التخطيط لا تراكب
             _approvalPanel.Radius = 12;
             _approvalPanel.Shadow = false; // حدود التحذير تكفي، بلا إزاحة ظل فارغة
             _approvalPanel.BorderWidth = 1.5f;
@@ -3662,7 +3703,7 @@ namespace DanChannelWindow
             t.AutoSize = true;
             t.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             t.Dock = DockStyle.Fill;
-            t.Padding = new Padding(12, 8, 12, 10);
+            t.Padding = new Padding(12, 6, 12, 6);
             // صفوف AutoSize صريحة: بلا أنماط كانت الصفوف تتقاسم أي
             // ارتفاع زائد فيبقى كهرمان فارغ أسفل الزرين
             t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -3705,7 +3746,7 @@ namespace DanChannelWindow
             _approvalBodyHost.Dock = DockStyle.Fill;
             _approvalBodyHost.Height = 40;
             _approvalBodyHost.MaximumSize = new Size(0, 240); // سقف التمرير
-            _approvalBodyHost.Margin = new Padding(0, 6, 0, 8);
+            _approvalBodyHost.Margin = new Padding(0, 4, 0, 6);
             _approvalBodyHost.Tag = "amberTint"; // نفس صبغة البطاقة الكهرمانية
             _approvalBody = MakeStaticWrapped("", 10.5f, false, "text", 24);
             _approvalBody.Margin = new Padding(0);
@@ -3732,7 +3773,7 @@ namespace DanChannelWindow
             _approveBtn.Radius = 999;
             _approveBtn.Font = FontCache.Get("Segoe UI", 10.5f, true);
             _approveBtn.Icon = IconKind.Check;
-            _approveBtn.Padding = new Padding(12, 7, 12, 7);
+            _approveBtn.Padding = new Padding(12, 5, 12, 5);
             _approveBtn.Margin = new Padding(8, 0, 0, 0); // فجوة واحدة بين الزرين
             _approveBtn.Enabled = false; // يُفعّل بعد 900ms من ظهور كل بطاقة
             _approveBtn.Click += delegate { DecideApproval(true); };
@@ -3741,7 +3782,7 @@ namespace DanChannelWindow
             _rejectBtn.Radius = 999;
             _rejectBtn.Font = FontCache.Get("Segoe UI", 10.5f, true);
             _rejectBtn.Icon = IconKind.Close;
-            _rejectBtn.Padding = new Padding(12, 7, 12, 7);
+            _rejectBtn.Padding = new Padding(12, 5, 12, 5);
             _rejectBtn.Margin = new Padding(0);
             _rejectBtn.Click += delegate { DecideApproval(false); };
             // RTL يدوي: الموافقة يمينًا والرفض يسارًا فيزيائيًا
@@ -3758,7 +3799,7 @@ namespace DanChannelWindow
             table.RowCount = 6;
             table.AutoSize = true;
             table.Dock = DockStyle.Fill;
-            table.Padding = new Padding(16, 8, 16, 16); // منطقة مؤلف ~104
+            table.Padding = new Padding(16, 6, 16, 10); // مؤلف أدمج: المحادثة تأخذ الفرق
             table.Tag = "bg";
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
@@ -5440,13 +5481,14 @@ namespace DanChannelWindow
                     if (line.Trim().Length == 0) continue;
                     display.Add(FormatLogLine(line));
                 }
-                // آخر 4-6 أحداث فقط بقدر الارتفاع: لا شريط تمرير جانبي،
+                // آخر أحداث بقدر ارتفاع البطاقة فعلًا (مكبّرًا تمتلئ،
+                // لا فراغ أسفلها) بسقف 12: لا شريط تمرير جانبي،
                 // وذيل السجل يبقى مقروءًا (الأحدث في الأسفل)
                 int itemH = _logList.ItemHeight;
                 if (itemH < 10) itemH = 16;
                 int fit = _logList.Height > 0 ? _logList.Height / itemH : 6;
                 if (fit < 1) fit = 1; // لا رفع قسري: كان يقصّ أسطرًا كاملة
-                if (fit > 6) fit = 6;
+                if (fit > 12) fit = 12;
                 string key = string.Join("\n", display.ToArray()) + "|" + fit;
                 if (key == _lastLogText) return;
                 _lastLogText = key;

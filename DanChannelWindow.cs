@@ -1529,6 +1529,18 @@ namespace DanChannelWindow
             }
         }
 
+        // لا منطقة غير عميلة: خط رمادي أعلى حدود المحادثة كما في البطاقات
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0083 || m.Msg == 0x0085) return; // WM_NCCALCSIZE / WM_NCPAINT
+            base.WndProc(ref m);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.FillRectangle(Brush(_tokens.ChatBg), ClientRectangle);
+        }
+
         public void SetTheme(MaterialTokens tokens)
         {
             _tokens = tokens;
@@ -1644,9 +1656,7 @@ namespace DanChannelWindow
         {
             Rectangle thumb = ScrollThumbRect();
             if (thumb.IsEmpty) return;
-            using (System.Drawing.Drawing2D.GraphicsPath track = MaterialDraw.RoundedRect(
-                new Rectangle(0, 4, ScrollWidth, ClientSize.Height - 8), 4))
-                g.FillPath(Brush(_tokens.Tonal), track);
+            // مقبض فقط بلا مسار كامل الارتفاع (كان يبدو خطًا عموديًا)
             Color thumbColor = Focused && ShowFocusCues ? _tokens.Primary
                 : (_scrollHover || _scrollDragging)
                 ? _tokens.SecondaryText : _tokens.Border;

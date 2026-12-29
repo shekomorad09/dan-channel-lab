@@ -23,8 +23,46 @@ jobs:
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ".\DanChannel.ps1"), [ref]$tokens, [ref]$errors)
           if ($errors.Count -gt 0) { $errors | ForEach-Object { $_.Message }; exit 1 }
           powershell -ExecutionPolicy Bypass -File ".\DanChannel.ps1" -SelfTestLocal
-      - name: Upload exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "passed" | Set-Content selftest-status.txt
+      - name: Scene JSON and render
+        shell: powershell
+        run: |
+          python -m pip install --quiet pillow
+          python tools/scene.py DanChannelWindow.cs
+          python tools/render_scene.py
+      - name: Screenshot and UI tree
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File ".\tools\capture.ps1"
+      - name: Summary JSON
+        shell: powershell
+        run: |
+          $exe = Get-Item .\DanChannelWindow.exe
+          $summary = @{
+            build = 'success'
+            exeSize = $exe.Length
+            exeSha256 = (Get-FileHash .\DanChannelWindow.exe -Algorithm SHA256).Hash
+            selftest = (Get-Content selftest-status.txt -Raw).Trim()
+            capture = (Get-Content capture-status.json -Raw | ConvertFrom-Json)
+            artifacts = @('screenshot.png','ui-tree.json','scene.json','scene-light.png','scene-dark.png','summary.json')
+          }
+          $summary | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 summary.json
+          "## Dan Channel lab" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          '```json' | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          Get-Content summary.json | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          '```' | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          Get-Content summary.json
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DanChannelWindow
-          path: DanChannelWindow.exe
+          name: dan-channel-lab
+          path: |
+            DanChannelWindow.exe
+            screenshot.png
+            ui-tree.json
+            scene.json
+            scene-light.png
+            scene-dark.png
+            capture-status.json
+            summary.json
+          if-no-files-found: warn

@@ -1039,6 +1039,16 @@ namespace DanChannelWindow
         protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
         protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
 
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            // لا رسم خلفية/حدود أصلية من ButtonBase: كانت ترسم خطًا
+            // رماديًا أعلى/يسار حدود الزر خارج زوايانا المدورة.
+            using (SolidBrush bg = new SolidBrush(BackColor))
+            {
+                e.Graphics.FillRectangle(bg, ClientRectangle);
+            }
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -1145,6 +1155,7 @@ namespace DanChannelWindow
             // تنعكس الأعمدة؛ المواضع الفيزيائية اليدوية هي المرجع الوحيد.
             RightToLeft = RightToLeft.No;
             BorderStyle = BorderStyle.None;
+            CellBorderStyle = TableLayoutPanelCellBorderStyle.None;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         }
@@ -1171,6 +1182,13 @@ namespace DanChannelWindow
         {
             if (m.Msg == 0x0083 || m.Msg == 0x0085) return; // WM_NCCALCSIZE / WM_NCPAINT
             base.WndProc(ref m);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            // لا حدود خلايا من TableLayoutPanel: كل الرسم في الخلفية
+            // أدناه، وOnPaint الأصلي كان يرسم خطًا رماديًا عند حدود
+            // البطاقة أعلى/يسار خارج زواياها المدورة.
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)

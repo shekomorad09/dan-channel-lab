@@ -13,7 +13,7 @@ public static class LabMouse {
 "@
 
 # Demo mode must need no config/token and write no heartbeat/approval files.
-foreach ($f in @('config.json','token.dpapi','gui-heartbeat.json','approval-response.json','approval-request.json')) {
+foreach ($f in @('config.json','token.dpapi','gui-heartbeat.json','approval-response.json','approval-request.json','window-errors.log')) {
   if (Test-Path $f) { Remove-Item $f -Force }
 }
 
@@ -28,7 +28,15 @@ function Save-Screenshot([string]$Name) {
     $p = $bmp.GetPixel($x,$y); $sum += ($p.R + $p.G + $p.B) / 3.0; $n++ } }
   $mean = [math]::Round($sum / $n, 2)
   $g.Dispose(); $bmp.Dispose()
-  return @{ file=$Name; meanBrightness=$mean; screen="$($b.Width)x$($b.Height)" }
+  $hash = (Get-FileHash (Join-Path (Get-Location) $Name) -Algorithm SHA256).Hash
+  return @{ file=$Name; meanBrightness=$mean; screen="$($b.Width)x$($b.Height)"; sha256=$hash }
+}
+
+function Click-Chat {
+  [void][LabMouse]::SetCursorPos(360, 300)
+  [LabMouse]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+  [LabMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 400
 }
 
 function Capture-Demo([string]$Arg, [string]$TopName, [string]$BottomName, [string]$MidName, [bool]$WantTree) {
@@ -39,18 +47,26 @@ function Capture-Demo([string]$Arg, [string]$TopName, [string]$BottomName, [stri
     [void][LabMouse]::SetForegroundWindow($proc.MainWindowHandle)
     [void][LabMouse]::ShowWindow($proc.MainWindowHandle, 3) # SW_MAXIMIZE
     Start-Sleep -Milliseconds 1200
-    # Bottom view first (code + file card), then click chat + Home for top view.
+    # Distinct scroll positions, keyboard-driven (focus via chat click):
+    # END = bottom (code + file + thanks), HOME = top, then six small
+    # Down steps (6x40=240px) = mid. PageDown overshoots to the bottom
+    # (page ~= whole scroll range) and made mid identical to bottom.
+    Click-Chat
+    [System.Windows.Forms.SendKeys]::SendWait("{END}")
+    Start-Sleep -Milliseconds 800
     $result.bottom = Save-Screenshot $BottomName
-    [void][LabMouse]::SetCursorPos(360, 300)
-    [LabMouse]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
-    [LabMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 400
     [System.Windows.Forms.SendKeys]::SendWait("{HOME}")
     Start-Sleep -Milliseconds 800
     $result.top = Save-Screenshot $TopName
-    [System.Windows.Forms.SendKeys]::SendWait("{PGDN}")
-    Start-Sleep -Milliseconds 800
+    for ($i = 0; $i -lt 6; $i++) {
+      [System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
+      Start-Sleep -Milliseconds 150
+    }
+    Start-Sleep -Milliseconds 600
     $result.mid = Save-Screenshot $MidName
+    $result.distinct = ($result.top.sha256 -ne $result.mid.sha256) -and
+      ($result.mid.sha256 -ne $result.bottom.sha256) -and
+      ($result.top.sha256 -ne $result.bottom.sha256)
     if ($WantTree) {
       try {
         Add-Type -AssemblyName UIAutomationClient
@@ -74,13 +90,30 @@ function Capture-Demo([string]$Arg, [string]$TopName, [string]$BottomName, [stri
   return $result
 }
 
+function Capture-Empty {
+  $proc = Start-Process -FilePath ".\DanChannelWindow.exe" -ArgumentList '--demo-empty' -PassThru
+  Start-Sleep -Seconds 6
+  $result = @{ arg='--demo-empty'; exited=$proc.HasExited }
+  if (-not $proc.HasExited) {
+    [void][LabMouse]::SetForegroundWindow($proc.MainWindowHandle)
+    [void][LabMouse]::ShowWindow($proc.MainWindowHandle, 3) # SW_MAXIMIZE
+    Start-Sleep -Milliseconds 1200
+    $result.shot = Save-Screenshot 'demo-empty.png'
+    if (-not $proc.HasExited) { $proc.Kill() }
+  }
+  return $result
+}
+
 $status = @{ mode='demo'; note='' }
 try {
   $status.light = Capture-Demo '--demo-light' 'demo-light.png' 'demo-light-bottom.png' 'demo-light-mid.png' $true
   Start-Sleep -Seconds 1
   $status.dark = Capture-Demo '--demo-dark' 'demo-dark.png' 'demo-dark-bottom.png' 'demo-dark-mid.png' $false
+  Start-Sleep -Seconds 1
+  $status.empty = Capture-Empty
 } catch { $status.note = $_.Exception.Message }
 $status.heartbeatWritten = Test-Path 'gui-heartbeat.json'
 $status.approvalResponseWritten = Test-Path 'approval-response.json'
+$status.errorLogWritten = Test-Path 'window-errors.log'
 $status | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 capture-status.json
 $status | ConvertTo-Json -Depth 5

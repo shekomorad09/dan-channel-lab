@@ -87,16 +87,19 @@ namespace DanChannelWindow
         [STAThread]
         private static void Main(string[] args)
         {
-            // وضع عرض تجريبي اختياري: --demo / --demo-light / --demo-dark
-            // أو DAN_CHANNEL_DEMO=light|dark|1. بلا توكن ولا شبكة ولا إرسال.
+            // وضع عرض تجريبي اختياري: --demo / --demo-light / --demo-dark /
+            // --demo-empty (فاتح، حالة فارغة) أو DAN_CHANNEL_DEMO=light|dark|empty|1.
+            // بلا توكن ولا شبكة ولا إرسال.
             bool demo = false;
             bool demoDark = false;
+            bool demoEmpty = false;
             string demoEnv = Environment.GetEnvironmentVariable("DAN_CHANNEL_DEMO");
             if (!string.IsNullOrEmpty(demoEnv))
             {
                 string v = demoEnv.Trim().ToLowerInvariant();
                 if (v == "1" || v == "light") demo = true;
                 else if (v == "dark") { demo = true; demoDark = true; }
+                else if (v == "empty") { demo = true; demoEmpty = true; }
             }
             if (args != null)
             {
@@ -105,6 +108,7 @@ namespace DanChannelWindow
                     string a = (arg == null ? "" : arg.Trim().ToLowerInvariant());
                     if (a == "--demo" || a == "--demo-light") { demo = true; demoDark = false; }
                     else if (a == "--demo-dark") { demo = true; demoDark = true; }
+                    else if (a == "--demo-empty") { demo = true; demoDark = false; demoEmpty = true; }
                 }
             }
             // GitHub يتطلب TLS 1.2 صراحة
@@ -150,7 +154,7 @@ namespace DanChannelWindow
                 }
                 try
                 {
-                    Application.Run(new MainForm(demo, demoDark));
+                    Application.Run(new MainForm(demo, demoDark, demoEmpty));
                 }
                 finally
                 {
@@ -271,10 +275,14 @@ namespace DanChannelWindow
     internal sealed class WrappedLabel : Label
     {
         public int Inset = 20;
+        // قيمة لاتينية معزولة (مستودع/مسار): رسم وقياس LTR محاذاة يسارًا،
+        // والتسمية العربية في عمود مستقل يمينًا فلا خلط bidi في سطر واحد
+        public bool LtrValue = false;
         public Color SurfaceColor = Color.Empty; // سطح ما تحتها من التوكنات
         private string _cachedText = null;
         private int _cachedWidth = -1;
         private float _cachedFontSize = -1f;
+        private bool _cachedLtr = false;
         private List<string> _cachedLines = null;
 
         public WrappedLabel()
@@ -292,9 +300,17 @@ namespace DanChannelWindow
             get { return (int)Math.Ceiling(Font.Height * 1.22f); }
         }
 
-        private const TextFormatFlags LineFlags =
-            TextFormatFlags.RightToLeft | TextFormatFlags.Right |
-            TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+        private TextFormatFlags LineFlags
+        {
+            get
+            {
+                return LtrValue
+                    ? TextFormatFlags.Left | TextFormatFlags.NoPrefix |
+                        TextFormatFlags.NoPadding
+                    : TextFormatFlags.RightToLeft | TextFormatFlags.Right |
+                        TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+            }
+        }
 
         private int MeasureWidth(string text)
         {
@@ -310,7 +326,8 @@ namespace DanChannelWindow
             // ذاكرة أسطر: القياس يُطلب كل نبضة عدّ/تخطيط، ونص الموافقة
             // قد يبلغ 4000 حرف فلا يُعاد تقسيمه إلا عند تغير فعلي
             if (_cachedLines != null && _cachedWidth == width &&
-                _cachedFontSize == Font.Size && _cachedText == Text)
+                _cachedFontSize == Font.Size && _cachedText == Text &&
+                _cachedLtr == LtrValue)
                 return _cachedLines;
             List<string> lines = new List<string>();
             string text = Text == null ? "" : Text;
@@ -347,6 +364,7 @@ namespace DanChannelWindow
             _cachedText = Text;
             _cachedWidth = width;
             _cachedFontSize = Font.Size;
+            _cachedLtr = LtrValue;
             _cachedLines = lines;
             return lines;
         }
@@ -541,7 +559,7 @@ namespace DanChannelWindow
 
     internal enum IconKind
     {
-        None, Paperclip, Send, Copy, Check, Close, SunMoon, Shield, Clock, List, Monitor,
+        None, Paperclip, Send, Copy, Check, Close, SunMoon, Sun, Moon, Shield, Clock, List, Monitor,
         Settings, Code, Chat, Command, Warning
     }
 
@@ -651,7 +669,8 @@ namespace DanChannelWindow
             else if (kind == IconKind.Copy) glyph = "\uE8C8";      // Copy
             else if (kind == IconKind.Check) glyph = "\uE73E";     // CheckMark
             else if (kind == IconKind.Close) glyph = "\uE711";     // Cancel
-            else if (kind == IconKind.SunMoon) glyph = "\uE706";   // Brightness
+            else if (kind == IconKind.SunMoon || kind == IconKind.Sun) glyph = "\uE706"; // Brightness (شمس)
+            else if (kind == IconKind.Moon) glyph = "\uE708";      // QuietHours (هلال)
             else if (kind == IconKind.Settings) glyph = "\uE713";  // Settings
             else if (kind == IconKind.Code) glyph = "\uE943";      // Code
             else if (kind == IconKind.Chat) glyph = "\uE8BD";      // Message
@@ -762,7 +781,21 @@ namespace DanChannelWindow
                     g.DrawLine(pen, x + w * 0.22f, y + h * 0.22f, x + w * 0.78f, y + h * 0.78f);
                     g.DrawLine(pen, x + w * 0.78f, y + h * 0.22f, x + w * 0.22f, y + h * 0.78f);
                 }
-                else if (kind == IconKind.SunMoon)
+                else if (kind == IconKind.Sun)
+                {
+                    // شمس متجهية: قرص + 8 أشعة (بديل غياب MDL2)
+                    g.DrawEllipse(pen, x + w * 0.32f, y + h * 0.32f, w * 0.36f, h * 0.36f);
+                    for (int i = 0; i < 8; i++)
+                    {
+                        double a = i * Math.PI / 4.0;
+                        g.DrawLine(pen,
+                            x + w * 0.50f + (float)Math.Cos(a) * w * 0.30f,
+                            y + h * 0.50f + (float)Math.Sin(a) * h * 0.30f,
+                            x + w * 0.50f + (float)Math.Cos(a) * w * 0.46f,
+                            y + h * 0.50f + (float)Math.Sin(a) * h * 0.46f);
+                    }
+                }
+                else if (kind == IconKind.SunMoon || kind == IconKind.Moon)
                 {
                     using (System.Drawing.Drawing2D.GraphicsPath p = new System.Drawing.Drawing2D.GraphicsPath())
                     {
@@ -1458,6 +1491,7 @@ namespace DanChannelWindow
         public ChatSender Sender = ChatSender.Neutral;
         public bool ShowAvatar = false; // صورة دان 36 بجانب فقاعاته فقط
         public int GapBefore = 10;    // 10 مرسل مختلف / 4 نفس المرسل
+        public int ExtraGapBefore = 0; // فجوة إضافية صريحة (عينة العرض فقط)
     }
 
     internal sealed class VirtualChatControl : Control
@@ -1825,7 +1859,8 @@ namespace DanChannelWindow
                 // والطرفية (أمر/كود) تبقى حتى 560. حد أدنى 96.
                 item.ShowAvatar = item.Sender == ChatSender.Dan &&
                     item.Kind != ChatItemKind.Empty;
-                item.GapBefore = !havePrev ? 0 : (item.Sender == prevSender ? 4 : 10);
+                item.GapBefore = (!havePrev ? 0 : (item.Sender == prevSender ? 4 : 10)) +
+                    item.ExtraGapBefore;
                 havePrev = true;
                 prevSender = item.Sender;
                 bool terminalItem = item.Kind == ChatItemKind.Command ||
@@ -2232,10 +2267,14 @@ namespace DanChannelWindow
             int gap = text.Length == 0 ? 0 : 6; // أيقونة فقط: موسّطة تمامًا
             int total = textSize.Width + iconSize + gap;
             int startX = rect.X + (rect.Width - total) / 2;
-            // RTL: الأيقونة يمين النص
+            // RTL: الأيقونة يمين النص؛ أيقونة النسخ وحدها أهدأ (ألفا 150)
+            // في الراحة وتكمل عند التحويم/الضغط حتى لا تنافس الترويسة
+            Color iconColor = icon == IconKind.Copy && text.Length == 0 &&
+                !hover && !pressed
+                ? MaterialTokens.WithAlpha(fore, 150) : fore;
             MaterialDraw.DrawIcon(g, icon,
                 new Rectangle(startX + textSize.Width + gap, rect.Y + (rect.Height - iconSize) / 2, iconSize, iconSize),
-                fore, true);
+                iconColor, true);
             if (text.Length > 0)
                 TextRenderer.DrawText(g, text, font,
                     new Rectangle(startX, rect.Y + (rect.Height - textSize.Height) / 2, textSize.Width, textSize.Height),
@@ -2454,6 +2493,7 @@ namespace DanChannelWindow
         private string _startupError = "";
         private bool _dark = false; // الافتراضي فاتح
         private readonly bool _demo; // وضع عرض تجريبي: بيانات عينة فقط، لا توكن/شبكة/تنفيذ
+        private readonly bool _demoEmpty; // --demo-empty: عينة الحالة الفارغة (فاتح)
         private static readonly MaterialTokens LightTokens = MaterialTokens.Light();
         private static readonly MaterialTokens DarkTokens = MaterialTokens.Dark();
         private MaterialTokens Tokens { get { return _dark ? DarkTokens : LightTokens; } }
@@ -2546,10 +2586,11 @@ namespace DanChannelWindow
             "read-text", "copy", "move", "delete", "zip"
         };
 
-        public MainForm(bool demo, bool demoDark)
+        public MainForm(bool demo, bool demoDark, bool demoEmpty)
         {
             Ui.Init();
             _demo = demo;
+            _demoEmpty = demo && demoEmpty;
             _dark = demo && demoDark;
             _baseDir = AppDomain.CurrentDomain.BaseDirectory;
             Text = demo
@@ -2614,9 +2655,11 @@ namespace DanChannelWindow
             // تختلط ترتيبات bidi؛ الالتفاف عند الطول فقط
             if (!_demo)
             {
-                _deviceText.Text = "المستودع: \u200E" + RepoLabel() + "\u200E";
-                string workdirDisplay = _workdir.Length > 0 ? _workdir : "غير مضبوط";
-                _workdirText.Text = "مجلد العمل: \u200E" + workdirDisplay + "\u200E";
+                // التسمية عمود عربي يمينًا والقيمة معزولة LTR يسارًا (انظر
+                // MakeDeviceRow): لا ترتيب bidi ملتبس داخل سطر واحد
+                _deviceText.Text = "\u2066" + RepoLabel() + "\u2069";
+                _workdirText.Text = _workdir.Length > 0
+                    ? "\u2066" + _workdir + "\u2069" : "غير مضبوط";
                 // سطران بصريان فقط عند عرض البطاقة، بلا قصّ أسفلها
                 _deviceNote.Text = "التنفيذ عند النواة فقط؛ النافذة للعرض والإرسال والموافقة.";
             }
@@ -2683,11 +2726,12 @@ namespace DanChannelWindow
             SetConnectionStatus(1, "وضع عرض تجريبي",
                 "بيانات عينة لمعاينة الواجهة فقط، لا اتصال بالمستودع ولا بالنواة.", false);
             _headerCheckLabel.Text = demoLabel;
-            _deviceText.Text = "المستودع: \u200Eshekomorad09/dan-channel\u200E";
-            _workdirText.Text = "مجلد العمل: \u200ED:\\DanChannel\u200E";
+            _deviceText.Text = "\u2066shekomorad09/dan-channel\u2069";
+            _workdirText.Text = "\u2066D:\\DanChannel\u2069";
             _lastCheckLabel.Text = "آخر فحص: لم يحدث بعد";
             _deviceNote.Text = "التنفيذ عند النواة فقط؛ النافذة للعرض والإرسال والموافقة.";
-            _heartbeatLabel.Text = "";
+            // نبض عينة ظاهر في بطاقة المستخدم كما الحقيقي، بلا أي كتابة ملف
+            _heartbeatLabel.Text = "نبض النافذة \u200E22:10\u200E";
             _queueEmpty.Text = "الطابور فارغ — لا قضايا مفتوحة";
             _logList.Items.Clear();
             _logList.Items.Add("22:10\tتم تنفيذ أمر بنجاح");
@@ -2698,6 +2742,29 @@ namespace DanChannelWindow
             _logList.Items.Add("21:47\tرسالة جديدة من دان");
             _logList.Items.Add("21:41\tتم تنفيذ أمر بنجاح");
             _logList.Items.Add("21:36\tرسالة جديدة من شريف");
+
+            if (_demoEmpty)
+            {
+                // --demo-empty: نفس بطاقة الحالة الفارغة الحقيقية تمامًا،
+                // بلا موافقة وبلا رسائل عينة؛ الإرسال/الإرفاق معطلان كالعرض
+                ChatItem empty = new ChatItem();
+                empty.Kind = ChatItemKind.Empty;
+                empty.Header = "قناة دان";
+                empty.Body = "لا رسائل بعد. اكتب أول رسالة من الأسفل، أو انتظر أول استطلاع.";
+                empty.CopyText = empty.Body;
+                List<ChatItem> emptyItems = new List<ChatItem>();
+                emptyItems.Add(empty);
+                _chat.SetItems(emptyItems);
+                _approvalPanel.Visible = false;
+                _sendBtn.Enabled = false;
+                _attachBtn.Enabled = false;
+                _sendBtn.DemoVisualEnabled = true;
+                _attachBtn.DemoVisualEnabled = true;
+                _input.Enabled = false;
+                SetComposerStatus("", false);
+                LayoutStaticWrapped();
+                return;
+            }
 
             List<ChatItem> items = new List<ChatItem>();
             ChatItem danHello = new ChatItem();
@@ -2739,6 +2806,9 @@ namespace DanChannelWindow
             code.Body = "$free = Get-PSDrive C\r\n\"{0:N1} GB\" -f ($free.Free / 1GB)";
             code.BodyIsCode = true;
             code.CopyText = code.Body;
+            // فجوة عينة إضافية: في لقطة الأعلى لا تطلّ فقاعة الكود جزئيًا
+            // عند حدّ المحادثة فوق بطاقة الموافقة (كانت شريحة 12px)
+            code.ExtraGapBefore = 18;
             items.Add(code);
 
             ChatItem file = new ChatItem();
@@ -2886,7 +2956,12 @@ namespace DanChannelWindow
             ForeColor = TextColor;
             ApplyThemeRecursive(this);
             if (_themeBtn != null)
+            {
                 _themeBtn.Text = _dark ? "الوضع الفاتح" : "الوضع الغامق"; // الزر يعرض الهدف
+                // الأيقونة تعرض الهدف أيضًا: شمس في الغامق، هلال في الفاتح
+                _themeBtn.Icon = _dark ? IconKind.Sun : IconKind.Moon;
+                _themeBtn.Invalidate();
+            }
             if (_statusDetail != null)
                 _statusDetail.ForeColor = _statusDetailIsError ? Tokens.Error : MutedColor;
             if (_composerStatus != null)
@@ -3131,6 +3206,7 @@ namespace DanChannelWindow
 
         private void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
         {
+            if (_demo) return; // العرض التجريبي: لا نبض ولا استطلاع عند الاستئناف أبدًا
             if (e.Mode != Microsoft.Win32.PowerModes.Resume) return;
             SafeBeginInvoke(delegate
             {
@@ -3308,6 +3384,33 @@ namespace DanChannelWindow
             return head;
         }
 
+        // صف جهاز: عمود قيمة LTR (يسارًا فيزيائيًا، ملفوفة عند الطول) +
+        // عمود تسمية عربية (يمينًا) في السطر نفسه
+        private TableLayoutPanel MakeDeviceRow(string labelText, WrappedLabel value, int topMargin)
+        {
+            TableLayoutPanel row = new PlainTable { CellBorderStyle = TableLayoutPanelCellBorderStyle.None, BorderStyle = BorderStyle.None };
+            row.RightToLeft = RightToLeft.No;
+            row.ColumnCount = 2;
+            row.RowCount = 1;
+            row.AutoSize = true;
+            row.Dock = DockStyle.Fill;
+            row.Margin = new Padding(0, topMargin, 0, 0);
+            row.Tag = null;
+            row.BackColor = Color.Transparent;
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            value.LtrValue = true;
+            value.Font = FontCache.Get("Segoe UI", 9f, false); // قيمة طويلة بسطر واحد بجوار التسمية
+            value.TextAlign = ContentAlignment.TopLeft;
+            value.Margin = new Padding(0);
+            Label label = MakeLabel(labelText, 9.5f, false, "muted");
+            label.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            label.Margin = new Padding(8, 1, 0, 0);
+            row.Controls.Add(value, 0, 0);
+            row.Controls.Add(label, 1, 0);
+            return row;
+        }
+
         private void BuildSidebar(Control host)
         {
             // شريط جانبي 300، حاشية 12، بطاقات: هوية/حالة/جهاز/طابور/
@@ -3423,12 +3526,12 @@ namespace DanChannelWindow
             // نصف بطاقة فارغ أسفل المحتوى
             RoundedPanel deviceCard = MakeSidebarCard(5);
             deviceCard.Controls.Add(MakeCardHeading("حالة الجهاز", IconKind.Monitor), 0, 0);
+            // صف لكل حقل: تسمية عربية يمينًا وقيمة LTR معزولة يسارًا في
+            // السطر نفسه، فترتيب القراءة واضح بلا خلط bidi
             _deviceText = MakeStaticWrapped("", 9.5f, false, "text", 24);
-            _deviceText.Margin = new Padding(0, 4, 0, 0);
-            deviceCard.Controls.Add(_deviceText, 0, 1);
+            deviceCard.Controls.Add(MakeDeviceRow("المستودع:", _deviceText, 4), 0, 1);
             _workdirText = MakeStaticWrapped("", 9.5f, false, "text", 24);
-            _workdirText.Margin = new Padding(0, 3, 0, 0);
-            deviceCard.Controls.Add(_workdirText, 0, 2);
+            deviceCard.Controls.Add(MakeDeviceRow("مجلد العمل:", _workdirText, 3), 0, 2);
             _lastCheckLabel = MakeLabel("آخر فحص: لم يحدث بعد", 8.5f, false, "muted");
             _lastCheckLabel.Margin = new Padding(0, 3, 0, 0);
             deviceCard.Controls.Add(_lastCheckLabel, 0, 3);
@@ -3559,7 +3662,7 @@ namespace DanChannelWindow
             headerAvatar.Margin = new Padding(8, 0, 0, 0);
             header.Controls.Add(headerAvatar, 2, 0);
             _themeBtn = MakeButton("الوضع الغامق", "chip");
-            _themeBtn.Icon = IconKind.SunMoon;
+            _themeBtn.Icon = IconKind.Moon; // الافتراضي فاتح؛ ApplyTheme يزامنها
             _themeBtn.Radius = 999;
             _themeBtn.Font = FontCache.Get("Segoe UI", 9f, false);
             _themeBtn.Padding = new Padding(12, 4, 12, 4);

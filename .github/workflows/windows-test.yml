@@ -1,0 +1,30 @@
+name: Windows build and test
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Environment
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion
+          [System.Environment]::OSVersion.VersionString
+          Test-Path "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+      - name: Build window
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File ".\Build-DanChannelWindow.ps1"
+      - name: Core parse and self-test
+        shell: powershell
+        run: |
+          $tokens = $null; $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ".\DanChannel.ps1"), [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) { $errors | ForEach-Object { $_.Message }; exit 1 }
+          powershell -ExecutionPolicy Bypass -File ".\DanChannel.ps1" -SelfTestLocal
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: DanChannelWindow
+          path: DanChannelWindow.exe

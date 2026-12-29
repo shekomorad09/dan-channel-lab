@@ -3010,7 +3010,7 @@ namespace DanChannelWindow
             else if (_demoVariant == "attachment")
             {
                 _attachChip.Visible = true;
-                _attachLabel.Text = "تقرير-المساحة-الكامل-2026.txt · 2.4 KB (مرفق تجريبي، لا إرسال)";
+                _attachLabel.Text = "\u200Eتقرير-المساحة-الكامل-2026.txt\u200E · \u200E2.4 KB\u200E · مرفق تجريبي، لا إرسال";
             }
             else if (_demoVariant == "hover")
             {
@@ -4372,9 +4372,17 @@ namespace DanChannelWindow
             // فيزيائيًا: إرسال أقصى اليسار، ثم مشبك، ثم الحقل يمينًا
             sendRow.Controls.Add(_sendBtn, 0, 0);
             sendRow.Controls.Add(_attachBtn, 1, 0);
-            sendRow.Controls.Add(_input, 2, 0);
-            sendRow.Controls.Add(_inputPlaceholder, 2, 0);
+            // غلاف عادي: ترتيب z داخل خلية جدول أخفى الإرشادي خلف الحقل
+            PlainPanel inputHost = new PlainPanel();
+            inputHost.RightToLeft = RightToLeft.No;
+            inputHost.Dock = DockStyle.Fill;
+            inputHost.Margin = new Padding(0);
+            inputHost.Tag = "pillHost";
+            inputHost.BackColor = Color.Transparent;
+            inputHost.Controls.Add(_input);
+            inputHost.Controls.Add(_inputPlaceholder);
             _inputPlaceholder.BringToFront();
+            sendRow.Controls.Add(inputHost, 2, 0);
             // نفس لون حقل الإدخال: خلفيات الأزرار الدائرية تُرسم بلون
             // الحبة لا بلون خلفية المحادثة (مستطيل حاد خلف الحبة)
             // مضيف شفاف: مستطيله كان يرسم زوايا حادة فوق حبة المؤلف
@@ -5323,8 +5331,9 @@ namespace DanChannelWindow
                         return;
                     }
                     _attachName = info.Name;
-                    _attachLabel.Text = SafeDisplayFileName(_attachName) + " · " +
-                        FormatSize(_attachBytes.Length) + " · جاهز للإرسال";
+                    _attachLabel.Text = "\u200E" + SafeDisplayFileName(_attachName) +
+                        "\u200E · \u200E" + FormatSize(_attachBytes.Length) +
+                        "\u200E · جاهز للإرسال";
                     _attachChip.Visible = true;
                     LayoutStaticWrapped();
                     SetComposerStatus("سيُرسل المرفق قضية file؛ حفظه في inbox يحتاج موافقتك عند وصوله للنواة.", false);

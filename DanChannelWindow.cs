@@ -85,8 +85,28 @@ namespace DanChannelWindow
     internal static class Program
     {
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
+            // وضع عرض تجريبي اختياري: --demo / --demo-light / --demo-dark
+            // أو DAN_CHANNEL_DEMO=light|dark|1. بلا توكن ولا شبكة ولا إرسال.
+            bool demo = false;
+            bool demoDark = false;
+            string demoEnv = Environment.GetEnvironmentVariable("DAN_CHANNEL_DEMO");
+            if (!string.IsNullOrEmpty(demoEnv))
+            {
+                string v = demoEnv.Trim().ToLowerInvariant();
+                if (v == "1" || v == "light") demo = true;
+                else if (v == "dark") { demo = true; demoDark = true; }
+            }
+            if (args != null)
+            {
+                foreach (string arg in args)
+                {
+                    string a = (arg == null ? "" : arg.Trim().ToLowerInvariant());
+                    if (a == "--demo" || a == "--demo-light") { demo = true; demoDark = false; }
+                    else if (a == "--demo-dark") { demo = true; demoDark = true; }
+                }
+            }
             // GitHub يتطلب TLS 1.2 صراحة
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             // لا انتظار 100-continue (يعلّق POST على بعض المسارات)،
@@ -118,7 +138,7 @@ namespace DanChannelWindow
 
             // نسخة واحدة فقط: نافذتان تتنازعان ملفات النبض ورد الموافقة
             bool createdNew;
-            using (Mutex mutex = new Mutex(true, "Local\\DanChannelWindow", out createdNew))
+            using (Mutex mutex = new Mutex(true, demo ? "Local\\DanChannelWindowDemo" : "Local\\DanChannelWindow", out createdNew))
             {
                 if (!createdNew)
                 {
@@ -130,7 +150,7 @@ namespace DanChannelWindow
                 }
                 try
                 {
-                    Application.Run(new MainForm());
+                    Application.Run(new MainForm(demo, demoDark));
                 }
                 finally
                 {
@@ -1004,7 +1024,7 @@ namespace DanChannelWindow
             }
             int radius = Ui.S(Radius);
             if (radius > Height / 2) radius = Height / 2;
-            Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            Rectangle rect = new Rectangle(1, 1, Width - 3, Height - 3);
             Color fill = FillColor;
             Color fore = ForeColor;
             if (!Enabled)
@@ -1030,7 +1050,9 @@ namespace DanChannelWindow
                         g.FillPath(overlay, path);
                     }
                 }
-                using (Pen border = new Pen(BorderColor, 1f))
+                Color borderColor = Enabled ? BorderColor
+                    : MaterialTokens.WithAlpha(BorderColor, 97);
+                using (Pen border = new Pen(borderColor, 1f))
                 {
                     g.DrawPath(border, path);
                 }
@@ -1119,7 +1141,7 @@ namespace DanChannelWindow
             // (مؤلف 8، موافقة 2+12 داخليًا، جانبية 12) فرفعها يضغط
             // المحتوى خارج الحد المرسوم؛ تعويض الحشوة يغيّر الارتفاعات
             // التلقائية كلها. الدرزة الخفيفة عند الحافة مقبولة هنا.
-            int inset = Shadow ? 6 : 0;
+            int inset = Shadow ? 6 : 1; // 1 على الأقل: قلم الحدود لا يُقصّ عند الحافة فيغمق أعلى/يسار
             Rectangle rect = new Rectangle(inset, inset,
                 Width - 1 - inset * 2, Height - 1 - inset * 2);
             bool drawShadow = Shadow && UseShadow && !ShadowColor.IsEmpty;
@@ -1227,7 +1249,7 @@ namespace DanChannelWindow
             MaterialDraw.Prepare(g);
             using (SolidBrush bg = new SolidBrush(BackColor)) g.FillRectangle(bg, ClientRectangle);
             using (System.Drawing.Drawing2D.GraphicsPath path = MaterialDraw.RoundedRect(
-                new Rectangle(0, 0, Width - 1, Height - 1), Ui.S(6))) // صغير 6
+                new Rectangle(1, 1, Width - 3, Height - 3), Ui.S(6))) // صغير 6
             using (SolidBrush brush = new SolidBrush(FillColor))
                 g.FillPath(brush, path);
             MaterialDraw.DrawIcon(g, Icon, new Rectangle(5, 5, Width - 10, Height - 10), IconColor, true);
@@ -1527,6 +1549,43 @@ namespace DanChannelWindow
             return size.Height;
         }
 
+        private static int LongestLineWidth(string text, Font font, TextFormatFlags flags)
+        {
+            if (string.IsNullOrEmpty(text)) return 0;
+            int best = 0;
+            string[] lines = text.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n');
+            foreach (string line in lines)
+            {
+                int w = TextRenderer.MeasureText(line, font,
+                    new Size(int.MaxValue, int.MaxValue), flags).Width;
+                if (w > best) best = w;
+            }
+            return best;
+        }
+
+        private int NaturalItemWidth(ChatItem item, Font bodyFont, Font codeFont,
+            Font subHeaderFont, Font mutedFont)
+        {
+            int best = 0;
+            int header = LongestLineWidth(item.Header,
+                FontCache.GetSemibold(10f), ArabicFlags) + CopyWidth + 8;
+            if (header > best) best = header;
+            int sub = LongestLineWidth(item.SubHeader, subHeaderFont, ArabicFlags) + CopyWidth + 8;
+            if (sub > best) best = sub;
+            int body = LongestLineWidth(item.Body,
+                item.BodyIsCode ? codeFont : bodyFont,
+                item.BodyIsCode ? LtrFlags : ArabicFlags) + (item.BodyIsCode ? 16 : 0);
+            if (body > best) best = body;
+            int extra = LongestLineWidth(item.Extra,
+                item.ExtraIsCode ? codeFont : bodyFont,
+                item.ExtraIsCode ? LtrFlags : ArabicFlags) + (item.ExtraIsCode ? 16 : 0);
+            if (extra > best) best = extra;
+            int secondary = LongestLineWidth(item.Secondary, mutedFont, ArabicFlags);
+            if (secondary > best) best = secondary;
+            if (item.Kind == ChatItemKind.File && best < 112) best = 112;
+            return best + ItemPadX * 2 + 2;
+        }
+
         // قياس كل العناصر عند العرض الحالي بنفس أعلام الرسم
         public void Relayout()
         {
@@ -1586,6 +1645,23 @@ namespace DanChannelWindow
                     item.BubbleWidth = Math.Min(cap, width);
                     if (item.BubbleWidth < Ui.S(96)) item.BubbleWidth = Math.Min(width, Ui.S(96));
                     item.BubbleOffset = width - item.BubbleWidth;
+                }
+                // فقاعة تحتضن نصها (Telegram/WhatsApp): العرض الطبيعي
+                // لأطول سطر صريح، بسقف cap وحد أدنى حسب النوع، فلا
+                // فقاعة عريضة فارغة لرسالة قصيرة ولا التفاف زائد.
+                if (item.Kind != ChatItemKind.Empty)
+                {
+                    int natural = NaturalItemWidth(item, bodyFont, codeFont,
+                        subHeaderFont, mutedFont);
+                    int minW = terminalItem ? Ui.S(420)
+                        : item.Kind == ChatItemKind.File ? Ui.S(360) : Ui.S(96);
+                    int hug = Math.Min(item.BubbleWidth, Math.Max(minW, natural));
+                    if (hug < item.BubbleWidth)
+                    {
+                        if (item.Sender == ChatSender.Dan || item.Sender == ChatSender.Neutral)
+                            item.BubbleOffset += item.BubbleWidth - hug;
+                        item.BubbleWidth = hug;
+                    }
                 }
                 int textWidth = item.BubbleWidth - ItemPadX * 2;
                 int headerWidth = textWidth - CopyWidth - 8;
@@ -1765,7 +1841,7 @@ namespace DanChannelWindow
             Color fill = terminal ? _tokens.TerminalBody
                 : item.Sender == ChatSender.Sherif ? _tokens.MyBubble : _tokens.Surface;
             int radius = Ui.S(terminal ? 12 : 16); // طرفية 12 / فقاعات 16
-            Rectangle bubbleRect = new Rectangle(rect.X, rect.Y, rect.Width - 1, rect.Height - 1);
+            Rectangle bubbleRect = new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 3, rect.Height - 3);
             // ظل فاتح للفقاعات الواردة فقط؛ الغامق حدود بدلًا منه
             if (item.Sender != ChatSender.Sherif && !terminal && !_tokens.IsDark)
                 ShadowCache.Draw(g, bubbleRect, radius, _tokens.ShadowColor);
@@ -2140,12 +2216,14 @@ namespace DanChannelWindow
         private string _token = null; // في الذاكرة فقط، لا يُكتب ولا يُعرض
         private string _startupError = "";
         private bool _dark = false; // الافتراضي فاتح
+        private readonly bool _demo; // وضع عرض تجريبي: بيانات عينة فقط، لا توكن/شبكة/تنفيذ
         private static readonly MaterialTokens LightTokens = MaterialTokens.Light();
         private static readonly MaterialTokens DarkTokens = MaterialTokens.Dark();
         private MaterialTokens Tokens { get { return _dark ? DarkTokens : LightTokens; } }
         private string _mode = "chat";
 
         private SplitContainer _split;
+        private TableLayoutPanel _sidebarTable;
         private VirtualChatControl _chat;
         private DotControl _statusDot;
         private Label _statusText;
@@ -2231,11 +2309,15 @@ namespace DanChannelWindow
             "read-text", "copy", "move", "delete", "zip"
         };
 
-        public MainForm()
+        public MainForm(bool demo, bool demoDark)
         {
             Ui.Init();
+            _demo = demo;
+            _dark = demo && demoDark;
             _baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            Text = "قناة دان — Dan Channel v1.2";
+            Text = demo
+                ? "قناة دان — Dan Channel v1.2 — وضع عرض تجريبي"
+                : "قناة دان — Dan Channel v1.2";
             Font = FontCache.Get("Segoe UI", 10.5f, false);
             DoubleBuffered = true;
             // التخطيط فيزيائي يدوي بالكامل (شريط جانبي يمينًا، إرسال
@@ -2256,15 +2338,28 @@ namespace DanChannelWindow
             // والعميل مكبّرًا ~697) فلا يتجاوزها ولا يقصّه ويندوز.
             MinimumSize = new Size(900, 720);
             Size = new Size(1150, 720);
+            if (_demo)
+            {
+                // العرض التجريبي يناسب شاشة المختبر/أي شاشة صغيرة بلا قصّ
+                // الشريط الجانبي يمينًا (1150 أوسع من 1024 فيُقصّ).
+                Rectangle work = Screen.PrimaryScreen.WorkingArea;
+                MinimumSize = new Size(900, 660);
+                Size = new Size(Math.Min(1150, work.Width - 16),
+                    Math.Min(720, work.Height - 16));
+            }
             StartPosition = FormStartPosition.CenterScreen;
             AcceptButton = null; // لا زر افتراضي أبدًا؛ عند طلب موافقة يصبح الرفض
 
-            LoadConfigAndToken();
+            if (!_demo) LoadConfigAndToken(); // العرض: لا قراءة إعداد ولا توكن أصلًا
             BuildUi();
             ApplyTheme();
             UpdateChips();
             UpdateModePanels();
-            if (_startupError.Length > 0)
+            if (_demo)
+            {
+                PopulateDemo();
+            }
+            else if (_startupError.Length > 0)
             {
                 SetConnectionStatus(2, "تعذر البدء", _startupError, true);
                 _composerStatus.Text = _startupError;
@@ -2279,18 +2374,24 @@ namespace DanChannelWindow
             }
             // سطر واحد لكل قيمة مع علامات اتجاه حول اللاتيني حتى لا
             // تختلط ترتيبات bidi؛ الالتفاف عند الطول فقط
-            _deviceText.Text = "\u200E" + RepoLabel() + "\u200E";
-            string workdirDisplay = _workdir.Length > 0 ? _workdir : "غير مضبوط";
-            _workdirText.Text = "\u200E" + workdirDisplay + "\u200E";
-            // سطران بصريان فقط عند عرض البطاقة، بلا قصّ أسفلها
-            _deviceNote.Text = "التنفيذ عند النواة فقط؛ النافذة للعرض والإرسال والموافقة.";
+            if (!_demo)
+            {
+                _deviceText.Text = "\u200E" + RepoLabel() + "\u200E";
+                string workdirDisplay = _workdir.Length > 0 ? _workdir : "غير مضبوط";
+                _workdirText.Text = "\u200E" + workdirDisplay + "\u200E";
+                // سطران بصريان فقط عند عرض البطاقة، بلا قصّ أسفلها
+                _deviceNote.Text = "التنفيذ عند النواة فقط؛ النافذة للعرض والإرسال والموافقة.";
+            }
 
             // الحالة الفارغة تُرسم فورًا: «لا رسائل بعد» أو بطاقة خطأ البدء،
             // لا فراغ صامت حتى أول استطلاع ناجح.
-            RenderIssues(true);
+            if (!_demo) RenderIssues(true);
             LayoutStaticWrapped();
-            WriteHeartbeat();
-            RefreshLogTail();
+            if (!_demo)
+            {
+                WriteHeartbeat();
+                RefreshLogTail();
+            }
             _approveEnableTimer.Interval = 900; // زر الموافقة معطّل أول 900ms بعد ظهور البطاقة
             _approveEnableTimer.Tick += delegate
             {
@@ -2310,21 +2411,137 @@ namespace DanChannelWindow
             Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
             _heartbeatTimer.Interval = 10000;
             _heartbeatTimer.Tick += delegate { WriteHeartbeat(); };
-            _heartbeatTimer.Start();
             _approvalTimer.Interval = 1000;
             _approvalTimer.Tick += delegate { CheckApprovalRequest(); };
-            _approvalTimer.Start();
             _logTimer.Interval = 5000;
             _logTimer.Tick += delegate { RefreshLogTail(); };
-            _logTimer.Start();
+            if (!_demo)
+            {
+                _heartbeatTimer.Start();
+                _approvalTimer.Start();
+                _logTimer.Start();
+            }
             _pollTimer.Interval = PollIntervalSeconds * 1000;
             _pollTimer.Tick += delegate { PollNow(); };
-            if (_startupError.Length == 0)
+            if (!_demo && _startupError.Length == 0)
             {
                 _pollTimer.Start();
                 PollNow();
             }
-            CheckApprovalRequest();
+            if (!_demo) CheckApprovalRequest();
+        }
+
+
+        // ---------- وضع العرض التجريبي (بيانات عينة فقط) ----------
+        // لا قراءة إعداد/توكن، لا استطلاع، لا نبض، لا سجل، لا طلب موافقة
+        // حقيقي: كل ما هنا نصوص واجهة ثابتة، وأزرار الإرسال/الإرفاق/
+        // الموافقة معطلة، وnonce الموافقة يبقى null فلا قرار يُكتب أبدًا.
+        private void PopulateDemo()
+        {
+            string demoLabel = "وضع عرض تجريبي — لا تنفيذ ولا إرسال";
+            SetConnectionStatus(1, demoLabel,
+                "بيانات عينة لمعاينة الواجهة فقط. لا اتصال بالمستودع ولا بالنواة.", false);
+            _headerCheckLabel.Text = demoLabel;
+            _deviceText.Text = "\u200Eshekomorad09/dan-channel\u200E (عينة)";
+            _workdirText.Text = "\u200ED:\\DanChannel\u200E (عينة)";
+            _lastCheckLabel.Text = "آخر فحص: وضع تجريبي — لا فحص حقيقي";
+            _deviceNote.Text = "التنفيذ عند النواة فقط؛ هذه معاينة واجهة بلا تنفيذ.";
+            _heartbeatLabel.Text = "نبض النافذة: وضع تجريبي";
+            _queueEmpty.Text = "الطابور فارغ — لا قضايا مفتوحة (عينة)";
+            _logList.Items.Clear();
+            _logList.Items.Add("22:10\tتم تنفيذ أمر بنجاح (عينة)");
+            _logList.Items.Add("22:08\tرسالة جديدة من دان (عينة)");
+            _logList.Items.Add("22:05\tتم إنشاء نسخة احتياطية (عينة)");
+            _logList.Items.Add("21:58\tطلب موافقة معلّق (عينة)");
+            if (_sidebarTable != null && _sidebarTable.RowStyles.Count == 6)
+            {
+                // نافذة العرض أقصر من الحقيقية: صفوف ثابتة أضيق قليلًا
+                // حتى تظهر الأحداث الأربعة بلا قصّ أو شريط تمرير أصلي
+                _sidebarTable.RowStyles[1].Height = 100f;
+                _sidebarTable.RowStyles[2].Height = 200f;
+                _sidebarTable.RowStyles[3].Height = 80f;
+            }
+
+            List<ChatItem> items = new List<ChatItem>();
+            ChatItem danHello = new ChatItem();
+            danHello.Kind = ChatItemKind.Chat;
+            danHello.Sender = ChatSender.Dan;
+            danHello.Header = "دان · كلام عادي";
+            danHello.SubHeader = "#101 · مغلقة · \u200E2026-12-29 22:10\u200E";
+            danHello.Body = "مرحبًا شريف، أنا دان. اكتب طلبك وسأعرض النتيجة هنا خطوة بخطوة.";
+            danHello.CopyText = danHello.Body;
+            items.Add(danHello);
+
+            ChatItem sherifAsk = new ChatItem();
+            sherifAsk.Kind = ChatItemKind.Chat;
+            sherifAsk.Sender = ChatSender.Sherif;
+            sherifAsk.Header = "شريف · كلام عادي";
+            sherifAsk.SubHeader = "#102 · مغلقة · \u200E2026-12-29 22:11\u200E";
+            sherifAsk.Body = "افحص مساحة القرص وأخبرني بما يمكن تنظيفه بأمان.";
+            sherifAsk.CopyText = sherifAsk.Body;
+            items.Add(sherifAsk);
+
+            ChatItem terminal = new ChatItem();
+            terminal.Kind = ChatItemKind.Command;
+            terminal.Sender = ChatSender.Dan;
+            terminal.Header = "\u200Edan\u200E · أمر تنفيذي";
+            terminal.SubHeader = "#103 · مغلقة · \u200E2026-12-29 22:11\u200E";
+            terminal.Body = "diskfree {\"path\":\".\"}";
+            terminal.BodyIsCode = true;
+            terminal.Extra = "C:  48.2 GB free of 119 GB\r\nD:  12.7 GB free of 100 GB";
+            terminal.ExtraIsCode = true;
+            terminal.Secondary = "النتيجة: اكتمل التنفيذ بنجاح (done)";
+            terminal.CopyText = terminal.Body + "\r\n" + terminal.Extra;
+            items.Add(terminal);
+
+            ChatItem code = new ChatItem();
+            code.Kind = ChatItemKind.Code;
+            code.Sender = ChatSender.Dan;
+            code.Header = "\u200Edan\u200E · كود للمراجعة";
+            code.SubHeader = "#104 · مغلقة · PowerShell";
+            code.Body = "$free = Get-PSDrive C\r\n\"{0:N1} GB\" -f ($free.Free / 1GB)";
+            code.BodyIsCode = true;
+            code.CopyText = code.Body;
+            items.Add(code);
+
+            ChatItem file = new ChatItem();
+            file.Kind = ChatItemKind.File;
+            file.Sender = ChatSender.Dan;
+            file.Header = "دان · مرفق";
+            file.SubHeader = "#105 · مغلقة · \u200E2026-12-29 22:12\u200E";
+            file.Body = "تقرير-المساحة.txt\r\nالامتداد الحقيقي: .txt · مرفق · 2.4 KB فعليًا (عينة)";
+            file.CopyText = file.Body;
+            file.FileName = "تقرير-المساحة.txt";
+            file.FileBase64 = ""; // عينة: لا محتوى، فلا حفظ ممكن أصلًا
+            items.Add(file);
+
+            ChatItem sherifThanks = new ChatItem();
+            sherifThanks.Kind = ChatItemKind.Chat;
+            sherifThanks.Sender = ChatSender.Sherif;
+            sherifThanks.Header = "شريف · كلام عادي";
+            sherifThanks.SubHeader = "#106 · مغلقة · \u200E2026-12-29 22:12\u200E";
+            sherifThanks.Body = "ممتاز، شكرًا يا دان.";
+            sherifThanks.CopyText = sherifThanks.Body;
+            items.Add(sherifThanks);
+
+            _chat.SetItems(items);
+
+            // معاينة بطاقة الموافقة: ظاهرة للتصميم، معطلة القرار كليًا
+            _approvalTitle.Text = "طلب موافقة (معاينة تجريبية)";
+            _approvalCountdown.Text = demoLabel;
+            _approvalBody.Text =
+                "هذا الأمر سيحذف ملفات مؤقتة من النظام. هل تريد المتابعة؟ " +
+                "(عينة واجهة فقط — الزرّان معطّلان ولا يُكتب أي قرار)";
+            _approveBtn.Enabled = false;
+            _rejectBtn.Enabled = false;
+            AcceptButton = null;
+            _approvalPanel.Visible = true;
+
+            _sendBtn.Enabled = false;
+            _attachBtn.Enabled = false;
+            _inputPlaceholder.Text = demoLabel;
+            SetComposerStatus(demoLabel + " — الكتابة هنا للمعاينة فقط.", false);
+            LayoutStaticWrapped();
         }
 
         private string RepoLabel()
@@ -2803,7 +3020,7 @@ namespace DanChannelWindow
             // بلا ظل: شريحة الظل الأفقية كانت ترسم خطًا حادًا فوق كل
             // بطاقة؛ حدود التوكن الناعمة تكفي في الوضعين
             card.Shadow = false;
-            card.SuppressLightBorder = true; // فاتح: سطح أبيض على جانبي أعمق + مساحة، بلا خط حاد
+            card.SuppressLightBorder = false; // حدود توكن ناعمة مقصودة تحدد البطاقة، لا خط فاصل حاد
             card.Padding = new Padding(12, 6, 12, 6); // عمودي 6: يوفر 4px لكل بطاقة لميزانية الحالة/الجهاز
             card.Margin = new Padding(0, 8, 0, 0);
             card.Tag = "panel";
@@ -2841,6 +3058,7 @@ namespace DanChannelWindow
             // أحداث (آخر 4-6 بلا تمرير جانبي)/مستخدم. الارتفاعات تقريبية
             // تتكيف مع المحتوى الحقيقي فقط (لا بيانات جهاز مخترعة).
             TableLayoutPanel table = new TableLayoutPanel();
+            _sidebarTable = table;
             table.RightToLeft = RightToLeft.No;
             table.Dock = DockStyle.Fill;
             table.ColumnCount = 1;
@@ -3493,7 +3711,7 @@ namespace DanChannelWindow
             _inputPlaceholder.Font = FontCache.Get("Segoe UI", 10.5f, false);
             _inputPlaceholder.Dock = DockStyle.Fill;
             _inputPlaceholder.TextAlign = ContentAlignment.MiddleRight;
-            _inputPlaceholder.Padding = new Padding(8, 0, 8, 0);
+            _inputPlaceholder.Padding = new Padding(8, 0, 16, 0);
             _inputPlaceholder.RightToLeft = RightToLeft.No;
             _inputPlaceholder.UseMnemonic = false;
             _inputPlaceholder.Tag = "placeholder";
@@ -3532,9 +3750,9 @@ namespace DanChannelWindow
             composerPill.Dock = DockStyle.Fill;
             composerPill.Radius = 16; // مؤلف 16
             composerPill.Shadow = false; // ظل الحبة كان مستطيلًا حادًا خلفها
-            composerPill.SuppressLightBorder = true; // فاتح: سطح أبيض على خلفية المحادثة يكفي
+            composerPill.SuppressLightBorder = false; // حدود توكن ناعمة تحدد حبة المؤلف في الوضعين
             composerPill.Tag = "input";
-            composerPill.Padding = new Padding(10, 8, 10, 8);
+            composerPill.Padding = new Padding(12, 10, 12, 10);
             composerPill.Controls.Add(sendRow, 0, 0);
             table.Controls.Add(composerPill, 0, 3);
 

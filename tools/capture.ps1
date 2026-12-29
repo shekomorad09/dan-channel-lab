@@ -43,8 +43,8 @@ function Screen-Size {
 $displayAttempt = @{ requested = '1366x768'; before = (Screen-Size); result = $null; after = $null }
 try {
   $dm = New-Object LabMouse+DEVMODE
-  $dm.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dm)
-  if ([LabMouse]::EnumDisplaySettings($null, -1, [ref]$dm)) {
+  $dm.dmSize = 220  # sizeof(DEVMODEA)
+  if ([LabMouse]::EnumDisplaySettings([NullString]::Value, -1, [ref]$dm)) {
     $dm.dmPelsWidth = 1366; $dm.dmPelsHeight = 768
     $dm.dmFields = 0x80000 -bor 0x100000  # DM_PELSWIDTH | DM_PELSHEIGHT
     $displayAttempt.result = [LabMouse]::ChangeDisplaySettings([ref]$dm, 0)
@@ -175,16 +175,16 @@ function Capture-Demo([string]$Arg, [string]$Prefix, [bool]$WantTree) {
         }
         foreach ($k in $byParent.Keys) {
           $kids = $byParent[$k]
-          for ($a = 0; $a -lt $kids.Count; $a++) { for ($b2 = $a + 1; $b2 -lt $kids.Count; $b2++) {
-            $A = $kids[$a]; $B = $kids[$b2]
-            $ix = [math]::Min($A.x + $A.w, $B.x + $B.w) - [math]::Max($A.x, $B.x)
-            $iy = [math]::Min($A.y + $A.h, $B.y + $B.h) - [math]::Max($A.y, $B.y)
+          for ($ia = 0; $ia -lt $kids.Count; $ia++) { for ($ib = $ia + 1; $ib -lt $kids.Count; $ib++) {
+            $ka = $kids[$ia]; $kb = $kids[$ib]
+            $ix = [math]::Min($ka.x + $ka.w, $kb.x + $kb.w) - [math]::Max($ka.x, $kb.x)
+            $iy = [math]::Min($ka.y + $ka.h, $kb.y + $kb.h) - [math]::Max($ka.y, $kb.y)
             if ($ix -gt 4 -and $iy -gt 4) {
               # Placeholder overlays the input by design.
-              $names = "$($A.name)|$($B.name)"
+              $names = "$($ka.name)|$($kb.name)"
               if ($names -match 'اكتب رسالة لدان') { continue } # placeholder over input by design
-              if (($A.name -eq '' -or $B.name -eq '') -and ($ix * $iy) -lt 900) { continue }
-              $violations += "overlap: '$($A.name)' x '$($B.name)' ${ix}x${iy}"
+              if (($ka.name -eq '' -or $kb.name -eq '') -and ($ix * $iy) -lt 900) { continue }
+              $violations += "overlap: '$($ka.name)' x '$($kb.name)' ${ix}x${iy}"
             }
           } }
         }

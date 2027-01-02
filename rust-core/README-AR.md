@@ -44,11 +44,24 @@ danchannel-core idle                        # قياس RAM خامل
 ```
 
 ## قياس RAM بصدق
-الهدف ≤8MiB خاملًا. القياس في CI على Windows وLinux: تشغيل `idle`
+الهدف ≤8MiB خاملًا. القياس في CI على Windows وLinux: تشغيل `daemon` فعليًا (runtime+listener)
 وأخذ RSS/WorkingSet خارجيًا، ونقل 50MB بـ `transfer-demo` الذي يطبع
 ذروة RSS ذاتيًا (VmHWM على Linux / PeakWorkingSetSize على Windows).
 الأرقام الفعلية في تقرير التسليم وملف `ram-report.txt` كمخرَج CI —
 لا تُدّعى أرقام قبل القياس.
+
+## تخطيط ZIP والمختبر
+الـZIP لقطة مصدر بمسارات `DanChannel/**` (standalone: `core/` +
+`protocol/` + `.github/workflows/`). في مختبر GitHub تُرفع تحت
+`rust-core/` والـworkflow في جذر المستودع بمسارات `rust-core/**`؛
+عند فك الـZIP كمستودع مستقل انقل محتوى `DanChannel/` للجذر وعدّل
+`working-directory` في الـworkflow إلى `core`.
+
+## حدود صريحة
+TLS: إعدادات rustls فقط — لا اتصال TLS حي بعد. mDNS بعلم `--mdns`
+اختياري. IPC وحدة مكتبة (UDS/Named Pipe) غير مدمجة في daemon بعد.
+تنفيذ إجراءات الملفات مرحلة تالية؛ daemon الحالي يفرض قائمة المؤلف
+والبصمة المقترنة ويرفض الحساس افتراضيًا.
 
 ## الأمان
 - إجراءات حساسة بموافقة صريحة، الافتراضي رفض، nonce + بصمة أمر.

@@ -204,7 +204,7 @@ async fn shutdown_signal() {
     }
 }
 
-fn run() -> CoreResult<()> {
+fn run() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_max_level(tracing::Level::INFO)
         .with_target(false)
@@ -285,7 +285,8 @@ fn run() -> CoreResult<()> {
             print_help();
             return Err(danchannel_core::CoreError::Config(format!(
                 "unknown subcommand: {other}"
-            )));
+            ))
+            .into());
         }
     }
     Ok(())

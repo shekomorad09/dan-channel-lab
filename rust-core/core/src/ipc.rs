@@ -3,7 +3,7 @@
 //! (4-byte BE length, Max Frame 2 MiB). Loopback TCP fallback included.
 use crate::proto::Envelope;
 use crate::transport::{connect_tcp, read_envelope, write_envelope};
-use crate::{CoreError, CoreResult};
+use crate::CoreResult;
 
 /// Default IPC endpoint: socket path on Unix, pipe name on Windows.
 pub fn default_endpoint() -> &'static str {
@@ -83,7 +83,7 @@ pub async fn send_local(endpoint: &str, env: &Envelope) -> CoreResult<Envelope> 
     #[cfg(not(any(unix, windows)))]
     {
         let _ = (endpoint, env);
-        Err(CoreError::Transport(
+        Err(crate::CoreError::Transport(
             "local IPC unsupported on this platform".into(),
         ))
     }

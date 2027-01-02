@@ -153,6 +153,19 @@ impl Config {
         Ok(())
     }
 
+    /// Workdir must not be the script/core directory nor contain it,
+    /// so token/state/identity files never enter the path jail.
+    pub fn validate_against_script_dir(&self, script_dir: &std::path::Path) -> CoreResult<()> {
+        let work = crate::protocol::normalize_lexical(&self.workdir);
+        let script = crate::protocol::normalize_lexical(script_dir);
+        if work == script || script.starts_with(&work) {
+            return Err(CoreError::Config(
+                "workdir must not be or contain the script directory".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Paired-device fingerprint allowlist check (case-insensitive hex).
     pub fn fingerprint_paired(&self, fingerprint: &str) -> bool {
         !fingerprint.is_empty()

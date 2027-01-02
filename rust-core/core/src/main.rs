@@ -119,31 +119,31 @@ fn result_envelope(status: ResultStatus, action: Action, summary: &str) -> Envel
 fn handle(env: Envelope) -> Envelope {
     match env.payload {
         Some(Payload::Ping(_)) => {
-            result_envelope(ResultStatus::Done, Action::Ping, "pong - القناة تعمل")
+            result_envelope(ResultStatus::ResultDone, Action::Ping, "pong - القناة تعمل")
         }
         Some(Payload::Command(cmd)) => {
             let action = Action::try_from(cmd.action).unwrap_or(Action::Unknown);
             if action_requires_approval(action) {
                 result_envelope(
-                    ResultStatus::Rejected,
+                    ResultStatus::ResultRejected,
                     action,
                     "rejected: approval required, default is reject",
                 )
             } else if action == Action::Ping {
-                result_envelope(ResultStatus::Done, action, "pong - القناة تعمل")
+                result_envelope(ResultStatus::ResultDone, action, "pong - القناة تعمل")
             } else {
                 result_envelope(
-                    ResultStatus::Unsupported,
+                    ResultStatus::ResultUnsupported,
                     action,
                     "unsupported in phase-1 demo server",
                 )
             }
         }
         Some(Payload::Chat(chat)) => {
-            result_envelope(ResultStatus::Done, Action::Chat, &chat.text)
+            result_envelope(ResultStatus::ResultDone, Action::Chat, &chat.text)
         }
         _ => result_envelope(
-            ResultStatus::Unsupported,
+            ResultStatus::ResultUnsupported,
             Action::Unknown,
             "unsupported payload in phase-1 demo server",
         ),

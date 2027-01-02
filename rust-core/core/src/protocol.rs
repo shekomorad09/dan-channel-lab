@@ -73,10 +73,21 @@ pub fn validate_envelope(env: &Envelope) -> CoreResult<()> {
     match &env.payload {
         None => Err(CoreError::Protocol("envelope has no payload".into())),
         Some(Payload::File(f)) => {
-            let size = f.attachment.as_ref().map_or(0, |a| a.size);
-            if f.content.is_empty() && size == 0 {
+            let att = f.attachment.as_ref();
+            let size = att.map_or(0, |a| a.size);
+            let transfer_id = att.map_or("", |a| a.transfer_id.as_str());
+            if size == 0 && f.content.is_empty() && f.content_base64_legacy.is_empty() {
                 return Err(CoreError::Protocol(
                     "empty file (0 bytes) cannot be sent".into(),
+                ));
+            }
+            if f.content.is_empty()
+                && f.content_base64_legacy.is_empty()
+                && size > 0
+                && transfer_id.is_empty()
+            {
+                return Err(CoreError::Protocol(
+                    "file declares size > 0 but carries no content".into(),
                 ));
             }
             if !f.content.is_empty() {
@@ -85,9 +96,44 @@ pub fn validate_envelope(env: &Envelope) -> CoreResult<()> {
                         "inline file exceeds {MAX_INLINE_FILE_BYTES} bytes; use FileChunk"
                     )));
                 }
-                if size != 0 && size != f.content.len() as u64 {
+                if size != f.content.len() as u64 {
                     return Err(CoreError::Protocol(
-                        "attachment size does not match content".into(),
+                        "attachment size missing or does not match content".into(),
+                    ));
+                }
+            }
+            if !f.content_base64_legacy.is_empty() {
+                let decoded = base64_decoded_len(&f.content_base64_legacy)?;
+                if decoded == 0 || decoded > MAX_INLINE_FILE_BYTES {
+                    return Err(CoreError::Protocol(format!(
+                        "legacy base64 file size {decoded} outside 1..={MAX_INLINE_FILE_BYTES}"
+                    )));
+                }
+                if size != decoded {
+                    return Err(CoreError::Protocol(
+                        "attachment size missing or does not match base64 content".into(),
+                    ));
+                }
+            }
+            Ok(())
+        }
+        Some(Payload::Command(cmd)) => {
+            if let Some(args) = &cmd.args {
+                if args.depth > 8 {
+                    return Err(CoreError::Protocol(
+                        "tree depth exceeds maximum 8".into(),
+                    ));
+                }
+                if args.max_results > crate::MAX_LIST_ENTRIES {
+                    return Err(CoreError::Protocol(format!(
+                        "max_results exceeds {}",
+                        crate::MAX_LIST_ENTRIES
+                    )));
+                }
+                let action = Action::try_from(cmd.action).unwrap_or(Action::Unknown);
+                if action == Action::ReadText && !is_allowed_text_extension(&args.path) {
+                    return Err(CoreError::Protocol(
+                        "read-text extension not in text allowlist".into(),
                     ));
                 }
             }
@@ -163,23 +209,97 @@ pub fn action_requires_approval(action: Action) -> bool {
 
 /// Deterministic canonical args text (sorted keys, full args even when
 /// the approval-card display is truncated at 4000 chars).
+fn push_field(out: &mut String, key: &str, value: &str) {
+    // Length-prefixed key and value: field boundaries can never be
+    // forged by embedded newlines/'=' inside a value (no collisions).
+    out.push_str(&format!("{}:{}={}:{};", key.len(), key, value.len(), value));
+}
+
+/// Deterministic canonical args text: every key/value length-prefixed,
+/// extra keys sorted. Full args even when card display is truncated.
 pub fn canonical_args(args: &CommandArgs) -> String {
     let mut extra: Vec<(&String, &String)> = args.extra.iter().collect();
     extra.sort_by(|a, b| a.0.cmp(b.0));
-    let mut s = format!(
-        "path={}\nsource={}\ndestination={}\npattern={}\ndepth={}\nrecursive={}\nmax_results={}",
-        args.path,
-        args.source,
-        args.destination,
-        args.pattern,
-        args.depth,
-        args.recursive,
-        args.max_results
-    );
+    let mut s = String::new();
+    push_field(&mut s, "path", &args.path);
+    push_field(&mut s, "source", &args.source);
+    push_field(&mut s, "destination", &args.destination);
+    push_field(&mut s, "pattern", &args.pattern);
+    push_field(&mut s, "depth", &args.depth.to_string());
+    push_field(&mut s, "recursive", &args.recursive.to_string());
+    push_field(&mut s, "max_results", &args.max_results.to_string());
     for (k, v) in extra {
-        s.push_str(&format!("\nextra.{k}={v}"));
+        push_field(&mut s, &format!("extra.{k}"), v);
     }
     s
+}
+
+/// File-receive approval hash binds content hash + sanitized name + size.
+pub fn file_receive_hash(
+    content_blake3: &[u8],
+    sanitized_name: &str,
+    size: u64,
+) -> [u8; 32] {
+    let mut s = String::from("v1\nfile\n");
+    push_field(&mut s, "content_blake3_hex", &to_hex(content_blake3));
+    push_field(&mut s, "name", sanitized_name);
+    push_field(&mut s, "size", &size.to_string());
+    *blake3::hash(s.as_bytes()).as_bytes()
+}
+
+/// Approval-card summary truncated at 4000 chars with explicit notices;
+/// returns (display, was_truncated). Hash always covers full args.
+pub fn truncate_approval_summary(text: &str) -> (String, bool) {
+    const LIMIT: usize = 4000;
+    if text.chars().count() <= LIMIT {
+        return (text.to_string(), false);
+    }
+    let head: String = text.chars().take(LIMIT).collect();
+    (
+        format!(
+            "[TRUNCATED - reject unless seen in full]\n{head}\n[TRUNCATED at {LIMIT} chars]"
+        ),
+        true,
+    )
+}
+
+/// read-text extension allowlist (legacy rule).
+pub fn is_allowed_text_extension(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [
+        ".txt", ".md", ".log", ".json", ".xml", ".csv", ".ini", ".cfg", ".toml", ".yaml",
+        ".yml", ".ps1", ".bat", ".cmd", ".sh", ".rs", ".py", ".js", ".ts", ".html", ".css",
+        ".c", ".h", ".cpp", ".cs",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
+}
+
+/// Heartbeat freshness: mtime younger than 30s means window is open.
+pub fn heartbeat_fresh(mtime_unix_ms: i64, now_ms: i64) -> bool {
+    now_ms >= mtime_unix_ms && now_ms - mtime_unix_ms < 30_000
+}
+
+/// Validate legacy base64 and return its decoded length without
+/// allocating the decoded buffer.
+pub fn base64_decoded_len(text: &str) -> CoreResult<u64> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
+        return Err(CoreError::Protocol("invalid base64 length".into()));
+    }
+    let mut padding = 0usize;
+    for (i, b) in bytes.iter().enumerate() {
+        let valid = b.is_ascii_alphanumeric() || *b == b'+' || *b == b'/';
+        if *b == b'=' {
+            padding += 1;
+            if i < bytes.len() - 2 || padding > 2 {
+                return Err(CoreError::Protocol("invalid base64 padding".into()));
+            }
+        } else if !valid || padding > 0 {
+            return Err(CoreError::Protocol("invalid base64 character".into()));
+        }
+    }
+    Ok((bytes.len() / 4 * 3 - padding) as u64)
 }
 
 /// commandHash = blake3("v1\n<action>\n<canonical args>").

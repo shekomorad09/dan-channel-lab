@@ -81,7 +81,7 @@ fn proto_roundtrip_all_message_types() {
             ..Default::default()
         }),
         Payload::Result(ResultMessage {
-            status: ResultStatus::Done as i32,
+            status: ResultStatus::ResultDone as i32,
             action: Action::Ping as i32,
             summary: "pong".into(),
             ..Default::default()
@@ -134,12 +134,12 @@ fn proto_roundtrip_all_message_types() {
         Payload::Handshake(Handshake {
             device_id: "a".into(),
             device_name: "Node A".into(),
-            os_type: OsType::Linux as i32,
+            os_type: OsType::OsLinux as i32,
             ..Default::default()
         }),
         Payload::HandshakeAck(HandshakeAck {
             device_id: "b".into(),
-            os_type: OsType::Windows as i32,
+            os_type: OsType::OsWindows as i32,
             accepted: true,
             ..Default::default()
         }),
@@ -150,7 +150,7 @@ fn proto_roundtrip_all_message_types() {
         }),
         Payload::MessageAck(MessageAck {
             message_id: "m1".into(),
-            status: MessageStatus::Read as i32,
+            status: MessageStatus::MessageRead as i32,
             timestamp_ms: now_unix_ms(),
         }),
         Payload::ClipboardSync(ClipboardSync {
@@ -183,7 +183,7 @@ fn proto_roundtrip_all_message_types() {
             timestamp_ms: now_unix_ms(),
         }),
         Payload::ErrorReport(ErrorReport {
-            code: ErrorCode::PermissionRefused as i32,
+            code: ErrorCode::ErrorPermissionRefused as i32,
             message: "refused".into(),
             ..Default::default()
         }),
@@ -465,7 +465,7 @@ fn handshake_text_ack_over_duplex_transport() {
         let handshake = envelope(Payload::Handshake(Handshake {
             device_id: "a".into(),
             device_name: "Node A لينكس".into(),
-            os_type: OsType::Linux as i32,
+            os_type: OsType::OsLinux as i32,
             public_key: identity_a.public_key_bytes().to_vec(),
             x25519_public_key: session_a.public_key_bytes().to_vec(),
             auth_fingerprint: fingerprint(&identity_a.public_key_bytes()),
@@ -491,7 +491,7 @@ fn handshake_text_ack_over_duplex_transport() {
         let ack = envelope(Payload::HandshakeAck(HandshakeAck {
             device_id: "b".into(),
             device_name: "Node B ويندوز".into(),
-            os_type: OsType::Windows as i32,
+            os_type: OsType::OsWindows as i32,
             public_key: identity_b.public_key_bytes().to_vec(),
             x25519_public_key: session_b.public_key_bytes().to_vec(),
             auth_fingerprint: fingerprint(&identity_b.public_key_bytes()),
@@ -524,7 +524,7 @@ fn handshake_text_ack_over_duplex_transport() {
             }
             other => panic!("unexpected: {other:?}"),
         }
-        for status in [MessageStatus::Delivered, MessageStatus::Read] {
+        for status in [MessageStatus::MessageDelivered, MessageStatus::MessageRead] {
             let ack = envelope(Payload::MessageAck(MessageAck {
                 message_id: text_id.clone(),
                 status: status as i32,

@@ -61,7 +61,7 @@ pub fn to_hex(bytes: &[u8]) -> String {
 
 pub fn from_hex(text: &str) -> CoreResult<Vec<u8>> {
     let bytes = text.as_bytes();
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return Err(CoreError::Crypto("hex length must be even".into()));
     }
     let mut out = Vec::with_capacity(bytes.len() / 2);

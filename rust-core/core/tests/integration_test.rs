@@ -383,7 +383,7 @@ fn crypto_sign_verify_and_x25519() {
     let fp = fingerprint(&identity.public_key_bytes());
     assert!(verify_paired(&identity.public_key_bytes(), &[]).is_err());
     assert_eq!(
-        verify_paired(&identity.public_key_bytes(), &[fp.clone()]).expect("paired"),
+        verify_paired(&identity.public_key_bytes(), std::slice::from_ref(&fp)).expect("paired"),
         fp
     );
     // Save/load roundtrip.
@@ -476,7 +476,7 @@ fn handshake_text_ack_over_duplex_transport() {
         let (peer_pk, peer_x) = match received.payload {
             Some(Payload::Handshake(hs)) => {
                 assert_eq!(hs.auth_fingerprint, fingerprint(&hs.public_key));
-                verify_paired(&hs.public_key, &[hs.auth_fingerprint.clone()])
+                verify_paired(&hs.public_key, std::slice::from_ref(&hs.auth_fingerprint))
                     .expect("paired");
                 (hs.public_key, hs.x25519_public_key)
             }

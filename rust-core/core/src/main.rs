@@ -2,9 +2,11 @@
 //! Subcommands: help, version, identity [--save <path>],
 //! hash-file <path>, transfer-demo <src> <dst>, serve [addr],
 //! daemon [addr], idle (RAM measurement: prints RSS then sleeps).
-use danchannel_core::crypto::{fingerprint, save_identity, Identity};
+use danchannel_core::crypto::{save_identity, Identity};
+use danchannel_core::crypto::fingerprint;
 use danchannel_core::proto::{
-    envelope::Payload, Action, Envelope, PingMessage, ResultMessage, ResultStatus, Sender,
+    envelope::Payload, Action, Envelope, ErrorCode, ErrorReport, HandshakeAck, OsType,
+    PingMessage, Pong, ResultMessage, ResultStatus, Sender,
 };
 use danchannel_core::protocol::{action_requires_approval, new_nonce};
 use danchannel_core::transfer::{hash_file_streaming, transfer_file};
@@ -114,13 +116,92 @@ fn result_envelope(status: ResultStatus, action: Action, summary: &str) -> Envel
     }
 }
 
-/// Demo handler: ping -> pong result; sensitive command -> REJECTED
-/// (approval reject-default, no approval channel in demo); chat echoed.
-fn handle(env: Envelope) -> Envelope {
+/// Daemon policy: author allowlist + paired fingerprints.
+/// Empty lists = not configured (demo); non-empty = enforced.
+#[derive(Clone, Default)]
+struct Policy {
+    authors: Vec<String>,
+    paired_fingerprints: Vec<String>,
+}
+
+fn error_envelope(code: ErrorCode, message: &str, reply_to: &str) -> Envelope {
+    Envelope {
+        protocol_version: PROTOCOL_VERSION,
+        message_id: new_nonce().unwrap_or_default(),
+        timestamp_ms: now_unix_ms(),
+        sender: Sender::Core as i32,
+        payload: Some(Payload::ErrorReport(ErrorReport {
+            code: code as i32,
+            message: message.to_string(),
+            in_reply_to_id: reply_to.to_string(),
+        })),
+        ..Default::default()
+    }
+}
+
+/// Handler: author allowlist on every type, paired-fingerprint check
+/// on handshake, Ping -> Pong, sensitive command -> REJECTED
+/// (approval reject-default), unknown -> ErrorReport unsupported.
+fn handle(env: Envelope, policy: &Policy) -> Envelope {
+    if !policy.authors.is_empty()
+        && !env.author.is_empty()
+        && !policy
+            .authors
+            .iter()
+            .any(|a| a.eq_ignore_ascii_case(&env.author))
+    {
+        return error_envelope(
+            ErrorCode::ErrorAuthorNotAllowed,
+            "author not in allowlist",
+            &env.message_id,
+        );
+    }
     match env.payload {
-        Some(Payload::Ping(_)) => {
-            result_envelope(ResultStatus::ResultDone, Action::Ping, "pong - القناة تعمل")
+        Some(Payload::Handshake(hs)) => {
+            let actual = fingerprint(&hs.public_key);
+            let paired_ok = policy.paired_fingerprints.is_empty()
+                || policy
+                    .paired_fingerprints
+                    .iter()
+                    .any(|f| f.eq_ignore_ascii_case(&actual));
+            let accepted = actual == hs.auth_fingerprint && paired_ok;
+            Envelope {
+                protocol_version: PROTOCOL_VERSION,
+                message_id: new_nonce().unwrap_or_default(),
+                timestamp_ms: now_unix_ms(),
+                sender: Sender::Core as i32,
+                payload: Some(Payload::HandshakeAck(HandshakeAck {
+                    device_id: "danchannel-core".into(),
+                    device_name: "danchannel-core".into(),
+                    os_type: if cfg!(windows) {
+                        OsType::OsWindows as i32
+                    } else {
+                        OsType::OsLinux as i32
+                    },
+                    auth_fingerprint: actual,
+                    accepted,
+                    refusal_reason: if accepted {
+                        String::new()
+                    } else {
+                        "fingerprint mismatch or device not paired".into()
+                    },
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }
         }
+        Some(Payload::Ping(ping)) => Envelope {
+            protocol_version: PROTOCOL_VERSION,
+            message_id: new_nonce().unwrap_or_default(),
+            timestamp_ms: now_unix_ms(),
+            sender: Sender::Core as i32,
+            payload: Some(Payload::Pong(Pong {
+                nonce: ping.nonce,
+                latency_ms: 0,
+                timestamp_ms: now_unix_ms(),
+            })),
+            ..Default::default()
+        },
         Some(Payload::Command(cmd)) => {
             let action = Action::try_from(cmd.action).unwrap_or(Action::Unknown);
             if action_requires_approval(action) {
@@ -132,45 +213,68 @@ fn handle(env: Envelope) -> Envelope {
             } else if action == Action::Ping {
                 result_envelope(ResultStatus::ResultDone, action, "pong - القناة تعمل")
             } else {
-                result_envelope(
-                    ResultStatus::ResultUnsupported,
-                    action,
-                    "unsupported in phase-1 demo server",
+                error_envelope(
+                    ErrorCode::ErrorUnsupported,
+                    "action not implemented in phase-1 daemon",
+                    &env.message_id,
                 )
             }
         }
         Some(Payload::Chat(chat)) => {
             result_envelope(ResultStatus::ResultDone, Action::Chat, &chat.text)
         }
-        _ => result_envelope(
-            ResultStatus::ResultUnsupported,
-            Action::Unknown,
-            "unsupported payload in phase-1 demo server",
+        Some(Payload::TextMessage(text)) => {
+            result_envelope(ResultStatus::ResultDone, Action::Chat, &text.text)
+        }
+        _ => error_envelope(
+            ErrorCode::ErrorUnsupported,
+            "unsupported payload in phase-1 daemon",
+            &env.message_id,
         ),
     }
 }
 
-async fn serve(addr: &str) -> CoreResult<()> {
+const MAX_CONNECTIONS: usize = 16;
+
+async fn serve(addr: &str, policy: Policy) -> CoreResult<()> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     println!("listening on {addr}");
     tracing::info!(%addr, "danchannel-core serving");
+    let active = Arc::new(AtomicUsize::new(0));
     loop {
         tokio::select! {
             accepted = listener.accept() => {
                 let (mut stream, peer) = accepted?;
+                if active.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
+                    tracing::warn!(%peer, "connection cap reached, refusing");
+                    continue;
+                }
                 tracing::info!(%peer, "connection");
+                let policy = policy.clone();
+                let active = Arc::clone(&active);
+                active.fetch_add(1, Ordering::SeqCst);
                 tokio::spawn(async move {
                     while let Ok(env) = read_envelope(&mut stream).await {
-                        let response = handle(env);
+                        let response = handle(env, &policy);
                         if write_envelope(&mut stream, &response).await.is_err() {
                             break;
                         }
                     }
+                    active.fetch_sub(1, Ordering::SeqCst);
                 });
             }
             _ = shutdown_signal() => {
-                println!("shutdown signal received, exiting gracefully");
-                tracing::info!("graceful shutdown");
+                println!("shutdown signal received, draining connections");
+                // Graceful drain: wait up to 5s for active tasks.
+                for _ in 0..50 {
+                    if active.load(Ordering::SeqCst) == 0 {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+                println!("shutdown complete");
                 return Ok(());
             }
         }
@@ -254,15 +358,61 @@ fn run() -> anyhow::Result<()> {
             println!("peak_rss_kib={}", peak_rss_kib());
         }
         "serve" | "daemon" => {
-            let addr = args
-                .get(1)
-                .map(|s| s.as_str())
-                .unwrap_or("127.0.0.1:47615");
+            let mut addr = "127.0.0.1:47615".to_string();
+            let mut policy = Policy::default();
+            let mut mdns = false;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--owner" => {
+                        if let Some(v) = args.get(i + 1) {
+                            policy.authors =
+                                v.split(',').map(|s| s.trim().to_string()).collect();
+                            i += 1;
+                        }
+                    }
+                    "--paired" => {
+                        if let Some(v) = args.get(i + 1) {
+                            policy.paired_fingerprints =
+                                v.split(',').map(|s| s.trim().to_string()).collect();
+                            i += 1;
+                        }
+                    }
+                    "--mdns" => mdns = true,
+                    other => addr = other.to_string(),
+                }
+                i += 1;
+            }
+            if mdns {
+                // Optional mDNS registration (best effort, logged).
+                match danchannel_core::discovery::MdnsDiscovery::new() {
+                    Ok(d) => {
+                        let port = addr
+                            .rsplit(':')
+                            .next()
+                            .and_then(|s| s.parse::<u16>().ok())
+                            .unwrap_or(47615);
+                        match d.register(
+                            "danchannel-core",
+                            "danchannel-core.local.",
+                            "127.0.0.1",
+                            port,
+                            danchannel_core::discovery::local_os_name(),
+                            "",
+                        ) {
+                            Ok(()) => println!("mdns registered _danchannel._udp.local."),
+                            Err(e) => eprintln!("mdns register failed: {e}"),
+                        }
+                        std::mem::forget(d);
+                    }
+                    Err(e) => eprintln!("mdns unavailable: {e}"),
+                }
+            }
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_io()
                 .enable_time()
                 .build()?;
-            runtime.block_on(serve(addr))?;
+            runtime.block_on(serve(&addr, policy))?;
         }
         "idle" => {
             // Touch minimal state, report RSS, then sleep for external

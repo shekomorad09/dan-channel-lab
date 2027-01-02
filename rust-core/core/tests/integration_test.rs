@@ -583,3 +583,172 @@ fn transfer_50mb_streamed_blake3_match() {
     assert_eq!(report.blake3_hex, src_hash.blake3_hex);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn canonical_args_no_boundary_collision() {
+    use danchannel_core::protocol::{command_hash, file_receive_hash};
+    // Reviewer collision pair: value containing a forged field boundary.
+    let a = CommandArgs {
+        path: "x\nsource=evil".into(),
+        source: String::new(),
+        ..Default::default()
+    };
+    let b = CommandArgs {
+        path: "x".into(),
+        source: "evil".into(),
+        ..Default::default()
+    };
+    assert_ne!(
+        command_hash(Action::Copy, &a),
+        command_hash(Action::Copy, &b)
+    );
+    let c = CommandArgs {
+        path: "a;source=b".into(),
+        ..Default::default()
+    };
+    let d = CommandArgs {
+        path: "a".into(),
+        source: "b".into(),
+        ..Default::default()
+    };
+    assert_ne!(
+        command_hash(Action::Copy, &c),
+        command_hash(Action::Copy, &d)
+    );
+    // File-receive hash binds content + name + size.
+    let h1 = file_receive_hash(&[1u8; 32], "notes.txt", 5);
+    assert_ne!(h1, file_receive_hash(&[2u8; 32], "notes.txt", 5));
+    assert_ne!(h1, file_receive_hash(&[1u8; 32], "other.txt", 5));
+    assert_ne!(h1, file_receive_hash(&[1u8; 32], "notes.txt", 6));
+}
+
+#[test]
+fn validate_file_envelope_strict() {
+    // Empty content with declared size > 0: reject.
+    let env = envelope(Payload::File(FileMessage {
+        attachment: Some(Attachment {
+            name: "x.txt".into(),
+            size: 10,
+            ..Default::default()
+        }),
+        content: Vec::new(),
+        ..Default::default()
+    }));
+    assert!(encode_envelope(&env).is_err());
+    // Content present but size absent (0): reject mismatch.
+    let env = envelope(Payload::File(FileMessage {
+        attachment: Some(Attachment {
+            name: "x.txt".into(),
+            size: 0,
+            ..Default::default()
+        }),
+        content: b"hello".to_vec(),
+        ..Default::default()
+    }));
+    assert!(encode_envelope(&env).is_err());
+    // Legacy base64: valid, size matches.
+    let env = envelope(Payload::File(FileMessage {
+        attachment: Some(Attachment {
+            name: "x.txt".into(),
+            size: 5,
+            ..Default::default()
+        }),
+        content_base64_legacy: "aGVsbG8=".into(),
+        ..Default::default()
+    }));
+    assert!(encode_envelope(&env).is_ok());
+    // Legacy base64 over cap / invalid / size mismatch: reject.
+    for (b64, size) in [("aGVsbG8=", 4u64), ("not!base64", 5), ("aGVsbG8", 5)] {
+        let env = envelope(Payload::File(FileMessage {
+            attachment: Some(Attachment {
+                name: "x.txt".into(),
+                size,
+                ..Default::default()
+            }),
+            content_base64_legacy: b64.into(),
+            ..Default::default()
+        }));
+        assert!(encode_envelope(&env).is_err(), "b64 {b64} size {size}");
+    }
+    // Command limits: depth > 8, max_results > 500, read-text ext.
+    for args in [
+        CommandArgs { depth: 9, ..Default::default() },
+        CommandArgs { max_results: 501, ..Default::default() },
+    ] {
+        let env = envelope(Payload::Command(CommandMessage {
+            action: Action::Tree as i32,
+            args: Some(args),
+            ..Default::default()
+        }));
+        assert!(encode_envelope(&env).is_err());
+    }
+    let env = envelope(Payload::Command(CommandMessage {
+        action: Action::ReadText as i32,
+        args: Some(CommandArgs {
+            path: "evil.exe".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }));
+    assert!(encode_envelope(&env).is_err());
+}
+
+#[test]
+fn corrupted_destination_prefix_refuses_resume() {
+    use danchannel_core::transfer::transfer_file_verified;
+    let dir = temp_dir("corrupt-prefix");
+    let src = dir.join("src.bin");
+    let dst = dir.join("dst.bin");
+    std::fs::write(&src, vec![7u8; 200_000]).expect("src");
+    // Destination prefix is corrupted/foreign data.
+    std::fs::write(&dst, vec![9u8; 65_536]).expect("dst");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+        .expect("runtime");
+    let result = runtime.block_on(transfer_file_verified(&src, &dst, 65_536, None));
+    assert!(result.is_err());
+    // Correct prefix resumes and whole-file expected hash verifies.
+    std::fs::write(&dst, vec![7u8; 65_536]).expect("dst fix");
+    let expected = hash_file_streaming(&src).expect("hash");
+    let report = runtime
+        .block_on(transfer_file_verified(
+            &src,
+            &dst,
+            65_536,
+            Some(&expected.blake3),
+        ))
+        .expect("resume ok");
+    assert_eq!(report.blake3_hex, expected.blake3_hex);
+    // Wrong expected whole hash fails.
+    let dst2 = dir.join("dst2.bin");
+    let result = runtime.block_on(transfer_file_verified(
+        &src,
+        &dst2,
+        0,
+        Some(&[0u8; 32]),
+    ));
+    assert!(result.is_err());
+    // Inbox no-overwrite.
+    use danchannel_core::transfer::write_new_no_overwrite;
+    let inbox_file = dir.join("inbox.txt");
+    write_new_no_overwrite(&inbox_file, b"one").expect("first");
+    assert!(write_new_no_overwrite(&inbox_file, b"two").is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn approval_summary_truncation_and_heartbeat() {
+    use danchannel_core::protocol::{heartbeat_fresh, truncate_approval_summary};
+    let long = "أ".repeat(5000);
+    let (display, truncated) = truncate_approval_summary(&long);
+    assert!(truncated);
+    assert!(display.contains("TRUNCATED"));
+    let (display, truncated) = truncate_approval_summary("short");
+    assert!(!truncated);
+    assert_eq!(display, "short");
+    assert!(heartbeat_fresh(1_000, 20_000));
+    assert!(!heartbeat_fresh(1_000, 31_000));
+    assert!(!heartbeat_fresh(50_000, 1_000));
+}

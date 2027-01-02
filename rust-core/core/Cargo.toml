@@ -13,7 +13,7 @@ name = "danchannel-core"
 path = "src/main.rs"
 
 [dependencies]
-tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "sync", "fs", "signal"] }
+tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "sync", "fs", "signal", "macros"] }
 prost = "0.13"
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }

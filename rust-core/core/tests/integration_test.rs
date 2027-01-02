@@ -96,7 +96,7 @@ fn proto_roundtrip_all_message_types() {
         }),
         Payload::ApprovalResponse(ApprovalResponse {
             nonce: "abc".into(),
-            decision: ApprovalDecision::Reject as i32,
+            decision: ApprovalDecision::ApprovalReject as i32,
             command_hash: vec![7u8; 32],
             ..Default::default()
         }),
@@ -214,35 +214,35 @@ fn approval_reject_default() {
     // Default/unknown decision = reject.
     let resp = ApprovalResponse {
         nonce: "nonce-1".into(),
-        decision: ApprovalDecision::Unknown as i32,
+        decision: ApprovalDecision::ApprovalUnknown as i32,
         command_hash: hash.clone(),
         ..Default::default()
     };
     assert!(!approval_accepted(&request, &resp, now));
     // Explicit reject.
     let resp = ApprovalResponse {
-        decision: ApprovalDecision::Reject as i32,
+        decision: ApprovalDecision::ApprovalReject as i32,
         ..resp.clone()
     };
     assert!(!approval_accepted(&request, &resp, now));
     // Approve with wrong nonce / wrong hash / expired = reject.
     let bad_nonce = ApprovalResponse {
         nonce: "NONCE-1".into(),
-        decision: ApprovalDecision::Approve as i32,
+        decision: ApprovalDecision::ApprovalApprove as i32,
         command_hash: hash.clone(),
         ..Default::default()
     };
     assert!(!approval_accepted(&request, &bad_nonce, now));
     let bad_hash = ApprovalResponse {
         nonce: "nonce-1".into(),
-        decision: ApprovalDecision::Approve as i32,
+        decision: ApprovalDecision::ApprovalApprove as i32,
         command_hash: vec![0u8; 32],
         ..Default::default()
     };
     assert!(!approval_accepted(&request, &bad_hash, now));
     let good = ApprovalResponse {
         nonce: "nonce-1".into(),
-        decision: ApprovalDecision::Approve as i32,
+        decision: ApprovalDecision::ApprovalApprove as i32,
         command_hash: hash,
         ..Default::default()
     };

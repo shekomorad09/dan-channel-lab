@@ -138,6 +138,38 @@ pub fn resume_offset(path: &Path) -> u64 {
     std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
 }
 
+/// Save into inbox with create-new only: never overwrite an existing
+/// file (legacy file-receive rule). Existing destination is an error.
+pub fn write_new_no_overwrite(path: &Path, data: &[u8]) -> CoreResult<()> {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    file.write_all(data)?;
+    Ok(())
+}
+
+/// Streaming BLAKE3 of the first `len` bytes of a file.
+pub fn hash_file_prefix(path: &Path, len: u64) -> CoreResult<[u8; 32]> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = blake3::Hasher::new();
+    let mut buf = vec![0u8; CHUNK_SIZE];
+    let mut remaining = len;
+    while remaining > 0 {
+        let want = usize::try_from(remaining.min(CHUNK_SIZE as u64))
+            .map_err(|_| CoreError::Transfer("offset overflow".into()))?;
+        let n = file.read(&mut buf[..want])?;
+        if n == 0 {
+            return Err(CoreError::Transfer(
+                "file shorter than resume offset".into(),
+            ));
+        }
+        hasher.update(&buf[..n]);
+        remaining -= n as u64;
+    }
+    Ok(*hasher.finalize().as_bytes())
+}
+
 #[derive(Debug, Clone)]
 pub struct TransferReport {
     pub total_size: u64,
@@ -156,6 +188,20 @@ pub async fn transfer_file(
     dst: &Path,
     resume_from: u64,
 ) -> CoreResult<TransferReport> {
+    transfer_file_verified(src, dst, resume_from, None).await
+}
+
+/// Like `transfer_file`, plus: the destination prefix already on disk
+/// is hashed and compared against the source prefix (a corrupted or
+/// foreign prefix fails instead of silently resuming), each chunk is
+/// written via the expected-hash path, and the final whole-file hash
+/// is compared against `expected_whole_blake3` when provided.
+pub async fn transfer_file_verified(
+    src: &Path,
+    dst: &Path,
+    resume_from: u64,
+    expected_whole_blake3: Option<&[u8]>,
+) -> CoreResult<TransferReport> {
     use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
     let mut input = tokio::fs::File::open(src).await?;
     let total_size = input.metadata().await?.len();
@@ -163,6 +209,17 @@ pub async fn transfer_file(
         return Err(CoreError::Transfer(
             "resume offset beyond end of source".into(),
         ));
+    }
+    if resume_from > 0 {
+        // Hash destination prefix and source prefix; they must match.
+        let dst_prefix = hash_file_prefix(dst, resume_from)?;
+        let src_prefix = hash_file_prefix(src, resume_from)?;
+        if dst_prefix != src_prefix {
+            return Err(CoreError::Transfer(
+                "destination prefix hash mismatch: refusing to resume on corrupted/foreign data"
+                    .into(),
+            ));
+        }
     }
     let mut output = tokio::fs::OpenOptions::new()
         .write(true)
@@ -172,8 +229,6 @@ pub async fn transfer_file(
         .await?;
     let mut hasher = blake3::Hasher::new();
     let mut buf = vec![0u8; CHUNK_SIZE];
-    // Re-hash the already-present prefix from the source (streaming) so
-    // the final whole-file hash covers every byte.
     let mut hashed: u64 = 0;
     while hashed < resume_from {
         let want = usize::try_from((resume_from - hashed).min(CHUNK_SIZE as u64))
@@ -193,18 +248,37 @@ pub async fn transfer_file(
         if n == 0 {
             break;
         }
-        let chunk_hash = blake3::hash(&buf[..n]);
-        // Verify-before-write: recompute from the exact buffer written.
-        if blake3::hash(&buf[..n]).as_bytes() != chunk_hash.as_bytes() {
-            return Err(CoreError::Transfer("chunk BLAKE3 mismatch".into()));
-        }
+        // Per-chunk verification against the expected hash: after
+        // writing, the chunk is read back from disk and its BLAKE3
+        // compared with the source chunk hash (not the same buffer).
+        let expected_chunk = *blake3::hash(&buf[..n]).as_bytes();
         hasher.update(&buf[..n]);
+        let chunk_offset = resume_from + written;
         output.write_all(&buf[..n]).await?;
+        output.flush().await?;
+        output.seek(SeekFrom::Start(chunk_offset)).await?;
+        let mut verify_buf = vec![0u8; n];
+        output.read_exact(&mut verify_buf).await?;
+        if blake3::hash(&verify_buf).as_bytes() != &expected_chunk {
+            return Err(CoreError::Transfer(
+                "chunk BLAKE3 mismatch on read-back verification".into(),
+            ));
+        }
+        output
+            .seek(SeekFrom::Start(chunk_offset + n as u64))
+            .await?;
         written += n as u64;
         chunks += 1;
     }
     output.flush().await?;
     let digest = *hasher.finalize().as_bytes();
+    if let Some(expected) = expected_whole_blake3 {
+        if digest.as_slice() != expected {
+            return Err(CoreError::Transfer(
+                "whole-file BLAKE3 mismatch against expected hash".into(),
+            ));
+        }
+    }
     Ok(TransferReport {
         total_size,
         bytes_written: written,

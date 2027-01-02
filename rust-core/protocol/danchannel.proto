@@ -1,0 +1,341 @@
+syntax = "proto3";
+// DanChannel protocol v1 (Rust core phase 1).
+// All strings are UTF-8: mixed Arabic/English text and long paths
+// (>260 chars, Windows \\?\ style) are carried verbatim.
+package danchannel.v1;
+
+enum Sender {
+  SENDER_UNKNOWN = 0;
+  SENDER_DAN = 1;
+  SENDER_SHERIF = 2;
+  SENDER_WINDOW = 3;
+  SENDER_CORE = 4;
+  SENDER_SYSTEM = 5;
+  SENDER_PEER = 6;
+}
+
+// Allowlist actions. Anything else is UNSUPPORTED, never executed.
+// No shell / free execution exists in this protocol.
+enum Action {
+  ACTION_UNKNOWN = 0;
+  ACTION_PING = 1;       // no approval
+  ACTION_LIST = 2;       // no approval, max 500 entries
+  ACTION_TREE = 3;       // no approval, depth default 4 max 8, max 500
+  ACTION_FIND = 4;       // no approval, name pattern only, max 500
+  ACTION_HASH = 5;       // no approval (legacy SHA-256; core also blake3)
+  ACTION_DISKFREE = 6;   // no approval
+  ACTION_READ_TEXT = 7;  // SENSITIVE: approval, text ext only, max 64KiB
+  ACTION_COPY = 8;       // SENSITIVE: approval, no overwrite
+  ACTION_MOVE = 9;       // SENSITIVE: approval, no overwrite, not workdir
+  ACTION_DELETE = 10;    // SENSITIVE: approval, recursive explicit
+  ACTION_ZIP = 11;       // SENSITIVE: approval, dest .zip, not inside src
+  ACTION_FILE_RECEIVE = 12; // SENSITIVE: approval, save to workdir/inbox
+  ACTION_CHAT = 13;      // display only
+  ACTION_CODE = 14;      // display only, never auto-executed
+}
+
+enum ResultStatus {
+  RESULT_UNKNOWN = 0;
+  RESULT_DONE = 1;
+  RESULT_REJECTED = 2;     // approval refused / timed out / author denied
+  RESULT_FAILED = 3;       // error, incl. path-jail / extension violation
+  RESULT_UNSUPPORTED = 4;  // unknown type/action, recorded not dropped
+  RESULT_PENDING_APPROVAL = 5;
+}
+
+// Default (0) is NOT approval: reject-default semantics.
+enum ApprovalDecision {
+  APPROVAL_UNKNOWN = 0;
+  APPROVAL_APPROVE = 1;
+  APPROVAL_REJECT = 2;
+}
+
+message CommandArgs {
+  string path = 1;         // list/tree/hash/read-text/delete/find base
+  string source = 2;       // copy/move/zip
+  string destination = 3;  // copy/move/zip
+  string pattern = 4;      // find, name only e.g. *.txt
+  uint32 depth = 5;        // tree: 0 = default 4, max 8
+  bool recursive = 6;      // delete non-empty dir
+  uint32 max_results = 7;  // 0 = default 500
+  map<string, string> extra = 8;
+}
+
+message Attachment {
+  string name = 1;            // original name as sent
+  string sanitized_name = 2;  // after bidi/ADS/reserved-name sanitation
+  uint64 size = 3;            // actual byte size, must match content
+  string mime = 4;
+  bytes blake3 = 5;           // 32 bytes, whole file
+  string blake3_hex = 6;
+  string sha256_hex = 7;      // legacy compatibility
+  uint64 chunk_count = 8;     // 64KiB chunks for large files
+  string transfer_id = 9;     // empty for small inline file
+}
+
+message ChatMessage {
+  string text = 1;
+  string reply_to_id = 2;
+}
+
+message CommandMessage {
+  Action action = 1;
+  CommandArgs args = 2;
+  // Canonical-args blake3 hash binding an approval to this exact command.
+  bytes command_hash = 3;
+  string command_hash_hex = 4;
+}
+
+message CodeMessage {
+  string language = 1;
+  string title = 2;
+  string text = 3;  // display only, never executed automatically
+}
+
+message FileMessage {
+  Attachment attachment = 1;
+  // Small inline content (legacy limit 30720 bytes, empty file refused).
+  // Large files use FileChunk streaming instead; never load whole 1GB+.
+  bytes content = 2;
+  string content_base64_legacy = 3;
+}
+
+message Entry {
+  string name = 1;
+  string path = 2;
+  bool is_dir = 3;
+  uint64 size = 4;
+  int64 modified_unix_ms = 5;
+}
+
+message ResultMessage {
+  ResultStatus status = 1;
+  Action action = 2;
+  string summary = 3;      // human summary, sanitized for display
+  string data_json = 4;    // typed payload as JSON text (legacy shape)
+  string error_code = 5;
+  repeated Entry entries = 6;
+  string hash_hex = 7;
+  uint64 disk_free_bytes = 8;
+  uint64 disk_total_bytes = 9;
+  bool truncated = 10;     // read-text / list / summary truncation flag
+  string in_reply_to_id = 11;
+}
+
+message ApprovalRequest {
+  string nonce = 1;           // fresh GUID/hex per request, single use
+  uint64 issue_id = 2;        // legacy GitHub issue id (64-bit)
+  Action action = 3;
+  string author = 4;          // shown on approval card
+  bytes command_hash = 5;     // blake3 of canonical command (full args)
+  string command_hash_hex = 6;
+  string args_summary = 7;    // display, truncated at 4000 chars
+  bool args_truncated = 8;    // hash still covers full args
+  int64 expires_unix_ms = 9;  // default +120s; expiry = reject
+}
+
+message ApprovalResponse {
+  string nonce = 1;           // must match request exactly (case-sensitive)
+  ApprovalDecision decision = 2; // anything but APPROVE = reject
+  bytes command_hash = 3;     // must match exactly; missing = reject
+  string command_hash_hex = 4;
+  int64 timestamp_unix_ms = 5;
+}
+
+message PingMessage {
+  string nonce = 1;
+  string text = 2;
+}
+
+message Heartbeat {
+  string app = 1;             // e.g. DanChannelWindow; freshness by mtime
+  int64 timestamp_unix_ms = 2;
+}
+
+message DiscoveryMessage {
+  string device_name = 1;
+  string device_id = 2;
+  bytes public_key = 3;       // ed25519 identity
+  repeated string addresses = 4;
+  uint32 port = 5;
+  repeated string capabilities = 6;
+  uint32 protocol_version = 7;
+}
+
+message PairingMessage {
+  bytes ed25519_public_key = 1;
+  bytes x25519_public_key = 2;
+  string device_name = 3;
+  bytes pairing_code_hash = 4; // blake3 of short pairing code, never code
+  string nonce = 5;
+}
+
+// FileChunk: one 64KiB chunk of a large file. Resume: receiver reports
+// resume_offset / received chunks; sender continues from that offset.
+message FileChunk {
+  string transfer_id = 1;
+  string file_name = 2;
+  uint64 total_size = 3;
+  uint64 offset = 4;          // byte offset of this chunk (resume point)
+  uint64 chunk_index = 5;
+  uint64 chunk_count = 6;
+  bytes data = 7;             // <= 65536 bytes
+  bytes chunk_blake3 = 8;     // blake3 of data
+  bytes whole_blake3 = 9;     // blake3 of whole file
+  bool is_last = 10;
+}
+
+message TransferResume {
+  string transfer_id = 1;
+  uint64 resume_offset = 2;   // next byte the receiver needs
+  uint64 received_chunks = 3;
+  bytes whole_blake3 = 4;
+}
+
+message Envelope {
+  uint32 protocol_version = 1; // must be 1
+  string message_id = 2;       // UUID string
+  uint64 numeric_id = 3;      // 64-bit ids only (Int32 overflow lesson)
+  Sender sender = 4;
+  string author = 5;          // author allowlist checked on every type
+  int64 timestamp_ms = 6;
+  bytes signature = 7;        // ed25519 over canonical payload bytes
+  bytes sender_public_key = 8;
+  oneof payload {
+    ChatMessage chat = 10;
+    CommandMessage command = 11;
+    CodeMessage code = 12;
+    FileMessage file = 13;
+    ResultMessage result = 14;
+    ApprovalRequest approval_request = 15;
+    ApprovalResponse approval_response = 16;
+    PingMessage ping = 17;
+    DiscoveryMessage discovery = 18;
+    PairingMessage pairing = 19;
+    FileChunk file_chunk = 20;
+    TransferResume transfer_resume = 21;
+    Heartbeat heartbeat = 22;
+    Handshake handshake = 23;
+    HandshakeAck handshake_ack = 24;
+    TextMessage text_message = 25;
+    MessageAck message_ack = 26;
+    ClipboardSync clipboard_sync = 27;
+    FileOffer file_offer = 28;
+    FileAccept file_accept = 29;
+    FileComplete file_complete = 30;
+    Pong pong = 31;
+    ErrorReport error_report = 32;
+  }
+}
+
+// ---- Phase 1 binding spec (items 2-4): device-to-device payloads ----
+// Framing (transport): 4-byte uint32 Big-Endian length prefix,
+// Max Frame 2 MiB, enforced before allocation (anti memory-exhaustion).
+
+enum OsType {
+  OS_UNKNOWN = 0;
+  OS_WINDOWS = 1;
+  OS_LINUX = 2;
+  OS_ANDROID = 3;
+  OS_IOS = 4;
+}
+
+enum MessageStatus {
+  MESSAGE_STATUS_UNKNOWN = 0;
+  MESSAGE_SENT = 1;
+  MESSAGE_DELIVERED = 2;
+  MESSAGE_READ = 3;
+}
+
+enum ErrorCode {
+  ERROR_UNKNOWN = 0;
+  ERROR_PERMISSION_REFUSED = 1;
+  ERROR_APPROVAL_REJECTED = 2;
+  ERROR_PATH_JAIL = 3;
+  ERROR_UNSUPPORTED = 4;
+  ERROR_FRAME_TOO_LARGE = 5;
+  ERROR_HASH_MISMATCH = 6;
+  ERROR_AUTHOR_NOT_ALLOWED = 7;
+  ERROR_PAIRING_REQUIRED = 8;
+  ERROR_INTERNAL = 9;
+}
+
+message Handshake {
+  string device_id = 1;
+  string device_name = 2;
+  OsType os_type = 3;
+  bytes public_key = 4;          // ed25519 identity
+  bytes x25519_public_key = 5;
+  string auth_fingerprint = 6;   // blake3(public_key) hex
+  uint32 protocol_version = 7;
+}
+
+message HandshakeAck {
+  string device_id = 1;
+  string device_name = 2;
+  OsType os_type = 3;
+  bytes public_key = 4;
+  bytes x25519_public_key = 5;
+  string auth_fingerprint = 6;
+  bool accepted = 7;             // false = pairing/allowlist refusal
+  string refusal_reason = 8;
+}
+
+message TextMessage {
+  string text = 1;               // UTF-8, mixed Arabic/English
+  string formatting = 2;         // e.g. plain/markdown, display only
+  string reply_to_id = 3;
+}
+
+message MessageAck {
+  string message_id = 1;         // id of the acknowledged message
+  MessageStatus status = 2;      // delivered / read
+  int64 timestamp_ms = 3;
+}
+
+message ClipboardSync {
+  string text = 1;               // empty when data/thumbnail used
+  bytes data = 2;                // thumbnail or binary clipboard payload
+  string mime = 3;
+  string origin_device_id = 4;
+  uint64 sequence = 5;           // per-origin monotonic, anti echo-loop
+}
+
+message FileOffer {
+  string transfer_id = 1;
+  string file_name = 2;
+  string source_path = 3;        // long path >260 chars preserved verbatim
+  uint64 total_size = 4;
+  uint64 chunk_size = 5;         // 65536
+  uint64 chunk_count = 6;
+  bytes whole_blake3 = 7;
+  string whole_blake3_hex = 8;
+  Attachment attachment = 9;
+}
+
+message FileAccept {
+  string transfer_id = 1;
+  bool accepted = 2;
+  uint64 resume_offset = 3;      // receiver already has this many bytes
+  string refusal_reason = 4;
+}
+
+message FileComplete {
+  string transfer_id = 1;
+  bool success = 2;
+  uint64 total_size = 3;
+  bytes whole_blake3 = 4;
+  string error = 5;
+}
+
+message Pong {
+  string nonce = 1;
+  uint64 latency_ms = 2;
+  int64 timestamp_ms = 3;
+}
+
+message ErrorReport {
+  ErrorCode code = 1;
+  string message = 2;
+  string in_reply_to_id = 3;
+}

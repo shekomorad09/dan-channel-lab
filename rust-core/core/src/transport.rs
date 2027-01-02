@@ -130,7 +130,10 @@ pub fn tls_server_config(
         .collect();
     let key = rustls::pki_types::PrivateKeyDer::try_from(key_der)
         .map_err(|e| CoreError::Transport(format!("bad private key DER: {e}")))?;
-    let config = rustls::ServerConfig::builder()
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| CoreError::Transport(format!("tls versions: {e}")))?
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .map_err(|e| CoreError::Transport(format!("tls server config: {e}")))?;
@@ -148,7 +151,10 @@ pub fn tls_client_config(
             .add(rustls::pki_types::CertificateDer::from(der))
             .map_err(|e| CoreError::Transport(format!("bad root cert: {e}")))?;
     }
-    let config = rustls::ClientConfig::builder()
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| CoreError::Transport(format!("tls versions: {e}")))?
         .with_root_certificates(roots)
         .with_no_client_auth();
     Ok(Arc::new(config))

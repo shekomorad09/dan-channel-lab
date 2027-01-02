@@ -160,15 +160,10 @@ async fn serve(addr: &str) -> CoreResult<()> {
                 let (mut stream, peer) = accepted?;
                 tracing::info!(%peer, "connection");
                 tokio::spawn(async move {
-                    loop {
-                        match read_envelope(&mut stream).await {
-                            Ok(env) => {
-                                let response = handle(env);
-                                if write_envelope(&mut stream, &response).await.is_err() {
-                                    break;
-                                }
-                            }
-                            Err(_) => break,
+                    while let Ok(env) = read_envelope(&mut stream).await {
+                        let response = handle(env);
+                        if write_envelope(&mut stream, &response).await.is_err() {
+                            break;
                         }
                     }
                 });

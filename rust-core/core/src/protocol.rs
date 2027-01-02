@@ -202,7 +202,7 @@ pub fn approval_accepted(
     response: &ApprovalResponse,
     now_ms: i64,
 ) -> bool {
-    if response.decision != ApprovalDecision::Approve as i32 {
+    if response.decision != ApprovalDecision::ApprovalApprove as i32 {
         return false;
     }
     if response.nonce != request.nonce || request.nonce.is_empty() {

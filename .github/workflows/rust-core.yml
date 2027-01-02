@@ -3,6 +3,8 @@ on:
   push:
     paths:
       - "rust-core/**"
+      - "core/**"
+      - "protocol/**"
       - ".github/workflows/rust-core.yml"
   workflow_dispatch:
 
@@ -45,13 +47,14 @@ jobs:
         run: |
           BIN=target/release/danchannel-core
           ls -l "$BIN"
-          "$BIN" idle > idle.log 2>&1 &
+          "$BIN" daemon 127.0.0.1:47615 > daemon.log 2>&1 &
           PID=$!
           sleep 2
           RSS_KIB=$(ps -o rss= -p "$PID" | tr -d ' ')
-          kill "$PID" || true
-          echo "idle_rss_kib=$RSS_KIB" | tee ram-report.txt
-          cat idle.log
+          kill -TERM "$PID" || true
+          sleep 1
+          echo "daemon_idle_rss_kib=$RSS_KIB" | tee ram-report.txt
+          cat daemon.log
           python3 -c "open('src50.bin','wb').write(b'\x5a'*(50*1024*1024))"
           "$BIN" transfer-demo src50.bin dst50.bin | tee transfer.log
           grep peak_rss_kib transfer.log >> ram-report.txt
@@ -63,12 +66,12 @@ jobs:
         run: |
           $bin = "target/release/danchannel-core.exe"
           Get-Item $bin | Select-Object Name, Length
-          $proc = Start-Process -FilePath $bin -ArgumentList "idle" -PassThru -RedirectStandardOutput idle.log
+          $proc = Start-Process -FilePath $bin -ArgumentList "daemon","127.0.0.1:47615" -PassThru -RedirectStandardOutput daemon.log
           Start-Sleep -Seconds 2
           $ws = (Get-Process -Id $proc.Id).WorkingSet64
           Stop-Process -Id $proc.Id -Force
-          "idle_working_set_bytes=$ws" | Tee-Object -FilePath ram-report.txt
-          Get-Content idle.log
+          "daemon_idle_working_set_bytes=$ws" | Tee-Object -FilePath ram-report.txt
+          Get-Content daemon.log
           python -c "open('src50.bin','wb').write(b'\x5a'*(50*1024*1024))"
           & $bin transfer-demo src50.bin dst50.bin | Tee-Object -FilePath transfer.log
           Select-String peak_rss_kib transfer.log | ForEach-Object { $_.Line } | Add-Content ram-report.txt
@@ -82,4 +85,5 @@ jobs:
             rust-core/core/target/release/danchannel-core
             rust-core/core/target/release/danchannel-core.exe
             rust-core/core/ram-report.txt
+            rust-core/core/Cargo.lock
           if-no-files-found: warn

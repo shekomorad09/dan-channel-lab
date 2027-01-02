@@ -222,6 +222,7 @@ pub async fn transfer_file_verified(
         }
     }
     let mut output = tokio::fs::OpenOptions::new()
+        .read(true)
         .write(true)
         .create(true)
         .truncate(resume_from == 0)

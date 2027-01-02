@@ -1,0 +1,85 @@
+name: rust-core
+on:
+  push:
+    paths:
+      - "rust-core/**"
+      - ".github/workflows/rust-core.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: rust-core/core
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install protoc (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Install protoc (Windows)
+        if: runner.os == 'Windows'
+        run: choco install protoc -y --no-progress
+      - name: Versions
+        shell: bash
+        run: |
+          protoc --version
+          cargo --version
+          rustc --version
+      - name: Build release
+        run: cargo build --release
+      - name: Test release
+        run: cargo test --release
+      - name: Clippy -D warnings
+        shell: bash
+        run: |
+          rustup component add clippy
+          cargo clippy --release --all-targets -- -D warnings
+      - name: Measure idle RAM + 50MB transfer peak (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          BIN=target/release/danchannel-core
+          ls -l "$BIN"
+          "$BIN" idle > idle.log 2>&1 &
+          PID=$!
+          sleep 2
+          RSS_KIB=$(ps -o rss= -p "$PID" | tr -d ' ')
+          kill "$PID" || true
+          echo "idle_rss_kib=$RSS_KIB" | tee ram-report.txt
+          cat idle.log
+          python3 -c "open('src50.bin','wb').write(b'\x5a'*(50*1024*1024))"
+          "$BIN" transfer-demo src50.bin dst50.bin | tee transfer.log
+          grep peak_rss_kib transfer.log >> ram-report.txt
+          echo "binary_bytes=$(stat -c%s "$BIN")" >> ram-report.txt
+          cat ram-report.txt
+      - name: Measure idle RAM + 50MB transfer peak (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bin = "target/release/danchannel-core.exe"
+          Get-Item $bin | Select-Object Name, Length
+          $proc = Start-Process -FilePath $bin -ArgumentList "idle" -PassThru -RedirectStandardOutput idle.log
+          Start-Sleep -Seconds 2
+          $ws = (Get-Process -Id $proc.Id).WorkingSet64
+          Stop-Process -Id $proc.Id -Force
+          "idle_working_set_bytes=$ws" | Tee-Object -FilePath ram-report.txt
+          Get-Content idle.log
+          python -c "open('src50.bin','wb').write(b'\x5a'*(50*1024*1024))"
+          & $bin transfer-demo src50.bin dst50.bin | Tee-Object -FilePath transfer.log
+          Select-String peak_rss_kib transfer.log | ForEach-Object { $_.Line } | Add-Content ram-report.txt
+          "binary_bytes=$((Get-Item $bin).Length)" | Add-Content ram-report.txt
+          Get-Content ram-report.txt
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: danchannel-core-${{ matrix.os }}
+          path: |
+            rust-core/core/target/release/danchannel-core
+            rust-core/core/target/release/danchannel-core.exe
+            rust-core/core/ram-report.txt
+          if-no-files-found: warn

@@ -120,6 +120,7 @@ pub async fn connect_with_backoff(
 /// TLS 1.3 server config from DER cert chain + DER private key.
 /// rustls 0.23 with the ring provider; TLS1.2 also enabled by feature
 /// for compatibility, 1.3 is preferred by rustls by default.
+#[allow(deprecated)] // ring provider chosen deliberately: lighter than aws-lc-rs
 pub fn tls_server_config(
     cert_chain_der: Vec<Vec<u8>>,
     key_der: Vec<u8>,
@@ -142,6 +143,7 @@ pub fn tls_server_config(
 
 /// TLS client config trusting exactly the given root DER certificates
 /// (paired-device pinning model, no public WebPKI roots loaded).
+#[allow(deprecated)] // ring provider chosen deliberately: lighter than aws-lc-rs
 pub fn tls_client_config(
     root_certs_der: Vec<Vec<u8>>,
 ) -> CoreResult<Arc<rustls::ClientConfig>> {
